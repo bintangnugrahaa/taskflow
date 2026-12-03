@@ -45,7 +45,7 @@ Satu package, dua target build (`ssr` untuk server, `hydrate` untuk WASM). `Carg
 | `tokio` | 1.54.1 | `rt-multi-thread`, `macros`, `signal`, `sync`, `time` |
 | `tower-http` | 0.7.1 | `trace` |
 | `sqlx` | 0.9.1 | `default-features = false`, fitur: `runtime-tokio`, `tls-none`, `postgres`, `uuid`, `chrono`, `migrate`, `macros`, `json` **[VERIFIKASI]** |
-| `jsonwebtoken` | 12.0.0 | **`rust_crypto`** (wajib memilih provider kripto; tanpa ini tidak jalan) **[VERIFIKASI]** |
+| `jsonwebtoken` | 12.0.0 | **`rust_crypto`** (wajib memilih provider kripto; tanpa ini tidak jalan) |
 | `argon2` | 0.6.0 | fitur default (mencakup `alloc`, `getrandom`, `password-hash`) |
 | `validator` | 0.21.0 | `derive` **[VERIFIKASI]** |
 | `tracing` | 0.1.44 | |
@@ -164,8 +164,10 @@ LEPTOS_SITE_ADDR=127.0.0.1:3000
 - Harus memilih runtime + TLS lewat fitur (`runtime-tokio`, `tls-none`). Jika DB produksi butuh TLS, ganti fitur TLS dan catat di sini.
 - Kolom `TIMESTAMPTZ` → `chrono::DateTime<chrono::Utc>`; `UUID` → `uuid::Uuid`.
 
-### jsonwebtoken 12 **[VERIFIKASI]**
-- Wajib mengaktifkan backend kripto (`rust_crypto`). Klaim minimal: `sub`, `iat`, `exp`. Algoritma: `HS256` saja. Selalu validasi `exp`.
+### jsonwebtoken 12
+- **Terverifikasi di T-014 (2026-12-03):** dengan fitur `rust_crypto` aktif (tanpa `aws_lc_rs`), `CryptoProvider::from_crate_features()` otomatis memilih `rust_crypto::DEFAULT_PROVIDER`.
+- `EncodingKey::from_secret(&[u8])` dan `DecodingKey::from_secret(&[u8])` mengembalikan `Result` (menolak secret kosong).
+- Klaim minimal: `sub`, `iat`, `exp`; algoritma: `HS256` saja (`Header::new(Algorithm::HS256)` + `Validation::new(Algorithm::HS256)`). `Validation` default memakai `leeway: 60` detik, sehingga `validation.leeway = 0` dan `validation.set_required_spec_claims(&["exp", "sub"])` memastikan token kedaluwarsa langsung ditolak; timestamp memakai `jsonwebtoken::get_current_timestamp()`.
 
 ### argon2 0.6
 - **Terverifikasi di T-013 (2026-12-03):** fitur default `argon2` 0.6.0 (`alloc`, `getrandom`, `password-hash`) memakai `password-hash` 0.6.1 + `phc` 0.6.1 + `getrandom` 0.4, sehingga **tidak** butuh crate `rand`, `OsRng`, maupun `SaltString` seperti tutorial 0.5.
