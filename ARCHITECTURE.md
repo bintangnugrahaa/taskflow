@@ -188,8 +188,8 @@ Konteks yang di-`provide_context` ke server function dan SSR: `PgPool`, `Arc<Hub
 
 ## 7. Penanganan Error
 
-- Server: satu enum `AppError` (`thiserror`) → `Unauthenticated`, `Forbidden`, `NotFound`, `Validation(String)`, `Conflict(String)`, `Internal(String)`.
-- Konversi ke `ServerFnError::ServerError("KODE: pesan")` (kode: `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND`, `VALIDATION`, `CONFLICT`, `INTERNAL`), yang di wire HTTP membalas status `500` `ServerError|KODE: pesan` (lihat `API.md` §1). Detail error internal hanya di log, **jangan** dikirim ke klien.
+- Server: satu enum `AppError` (`thiserror`) → `Unauthenticated`, `InvalidCredentials`, `Forbidden`, `NotFound`, `Validation(String)`, `Conflict(String)`, `Internal(String)`.
+- Konversi ke `ServerFnError::ServerError("KODE: pesan")` (kode: `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND`, `VALIDATION`, `CONFLICT`, `INTERNAL`), yang di wire HTTP membalas status `500` `ServerError|KODE: pesan` (lihat `API.md` §1). `InvalidCredentials` memetakan ke kode `UNAUTHENTICATED` dengan pesan login generik. Detail error internal hanya di log, **jangan** dikirim ke klien.
 - Klien: helper di `components/toast.rs` mem-match varian `ServerFnError::ServerError(msg)` (jangan pakai `.to_string()` mentah karena `Display` pada `server_fn` menambahkan prefix `"error running server function: "`), lalu mengurai prefix `KODE:` dan menampilkan pesan Indonesia yang ramah.
 - Resource tidak ditemukan **dan** pengguna bukan anggota sama-sama dibalas `NOT_FOUND` (tidak membocorkan keberadaan board).
 

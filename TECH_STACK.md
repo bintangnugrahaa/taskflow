@@ -44,10 +44,10 @@ Satu package, dua target build (`ssr` untuk server, `hydrate` untuk WASM). `Carg
 | `leptos_axum` | 0.8.10 | |
 | `tokio` | 1.54.1 | `rt-multi-thread`, `macros`, `signal`, `sync`, `time` |
 | `tower-http` | 0.7.1 | `trace` |
-| `sqlx` | 0.9.1 | `default-features = false`, fitur: `runtime-tokio`, `tls-none`, `postgres`, `uuid`, `chrono`, `migrate`, `macros`, `json` **[VERIFIKASI]** |
+| `sqlx` | 0.9.1 | `default-features = false`, fitur: `runtime-tokio`, `tls-none`, `postgres`, `uuid`, `chrono`, `migrate`, `macros`, `json` |
 | `jsonwebtoken` | 12.0.0 | **`rust_crypto`** (wajib memilih provider kripto; tanpa ini tidak jalan) |
 | `argon2` | 0.6.0 | fitur default (mencakup `alloc`, `getrandom`, `password-hash`) |
-| `validator` | 0.21.0 | `derive` **[VERIFIKASI]** |
+| `validator` | 0.21.0 | `derive` |
 | `tracing` | 0.1.44 | |
 | `tracing-subscriber` | 0.3.23 | `env-filter` (`fmt` aktif via `default`) |
 | `thiserror` | 2.0.21 | Untuk `AppError` |
@@ -159,7 +159,8 @@ LEPTOS_SITE_ADDR=127.0.0.1:3000
 - `axum::serve(listener, app)` dengan `tokio::net::TcpListener`.
 - WebSocket (`axum::extract::ws`): `Message::Text` membawa `Utf8Bytes`, konversi pakai `.into()`. Memecah socket: `let (mut tx, mut rx) = socket.split();`.
 
-### SQLx 0.9 **[VERIFIKASI]**
+### SQLx 0.9
+- **Terverifikasi di T-015 (2026-12-03):** `sqlx::query_as!` memetakan kolom ke struct via literal (tanpa perlu `FromRow`), `cargo sqlx prepare -- --features ssr` menulis metadata ke `.sqlx/`, dan `SQLX_OFFLINE=true cargo test --features ssr` berjalan bersama `#[sqlx::test]`.
 - Makro `query!`/`query_as!` butuh `DATABASE_URL` saat compile **atau** folder `.sqlx/` + `SQLX_OFFLINE=true`.
 - Harus memilih runtime + TLS lewat fitur (`runtime-tokio`, `tls-none`). Jika DB produksi butuh TLS, ganti fitur TLS dan catat di sini.
 - Kolom `TIMESTAMPTZ` → `chrono::DateTime<chrono::Utc>`; `UUID` → `uuid::Uuid`.
@@ -176,8 +177,9 @@ LEPTOS_SITE_ADDR=127.0.0.1:3000
 - Verifikasi: `let parsed = PasswordHash::new(hash)?; Argon2::default().verify_password(password.as_bytes(), &parsed)` (`Err(password_hash::Error::PasswordInvalid)` berarti password salah; error lain berarti format/parameter hash rusak).
 - Hashing maupun verifikasi Argon2id berat CPU/memori: jalankan keduanya di dalam `tokio::task::spawn_blocking`.
 
-### validator 0.21 **[VERIFIKASI]**
-- `#[derive(Validate)]` dengan `#[validate(length(min = 1, max = 50))]`, `#[validate(email)]`. Dipakai hanya di sisi server (struct validasi di `src/server/validation.rs`).
+### validator 0.21
+- **Terverifikasi di T-015 (2026-12-03):** `#[derive(Validate)]` mendukung `#[validate(length(min = ..., max = ..., message = "..."))]` (menghitung `.chars().count()` pada `String`/`str`, selaras dengan `char_length` PostgreSQL), `#[validate(email(message = "..."))]`, dan `ValidationErrors::field_errors()`.
+- Dipakai hanya di sisi server (struct validasi di `src/server/validation.rs`).
 
 ### Tailwind 4 (bukan 3)
 - ❌ `tailwind.config.js`, `@tailwind base;`, `@tailwind utilities;`

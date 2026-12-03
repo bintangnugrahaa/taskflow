@@ -1,0 +1,213 @@
+use validator::{Validate, ValidationErrors};
+
+use crate::server::{AppError, repo::users::normalize_email};
+
+/// Validated input for `POST /api/auth/register`.
+#[derive(Debug, Clone, PartialEq, Eq, Validate)]
+pub struct RegisterInput {
+    #[validate(length(min = 1, max = 50, message = "Nama harus 1–50 karakter"))]
+    pub name: String,
+    #[validate(
+        email(message = "Format email tidak valid"),
+        length(max = 254, message = "Email maksimal 254 karakter")
+    )]
+    pub email: String,
+    #[validate(length(min = 8, max = 128, message = "Password harus 8–128 karakter"))]
+    pub password: String,
+}
+
+impl RegisterInput {
+    /// Trims `name` and normalizes `email` (`lower(trim())`) before validation.
+    pub fn new(name: String, email: String, password: String) -> Self {
+        Self {
+            name: name.trim().to_string(),
+            email: normalize_email(&email),
+            password,
+        }
+    }
+}
+
+/// Validated input for `POST /api/auth/login`.
+#[derive(Debug, Clone, PartialEq, Eq, Validate)]
+pub struct LoginInput {
+    #[validate(
+        email(message = "Format email tidak valid"),
+        length(max = 254, message = "Email maksimal 254 karakter")
+    )]
+    pub email: String,
+    #[validate(length(
+        min = 1,
+        max = 128,
+        message = "Password wajib diisi (maksimal 128 karakter)"
+    ))]
+    pub password: String,
+}
+
+impl LoginInput {
+    /// Normalizes `email` (`lower(trim())`) before validation.
+    pub fn new(email: String, password: String) -> Self {
+        Self {
+            email: normalize_email(&email),
+            password,
+        }
+    }
+}
+
+/// Runs `validator::Validate` and converts failures into `AppError::Validation`.
+pub fn validate_input<T: Validate>(input: &T) -> Result<(), AppError> {
+    input.validate().map_err(validation_errors_to_app_error)
+}
+
+fn validation_errors_to_app_error(errors: ValidationErrors) -> AppError {
+    let mut field_entries: Vec<_> = errors.field_errors().into_iter().collect();
+    field_entries.sort_by(|(a, _), (b, _)| a.cmp(b));
+
+    let mut messages = Vec::new();
+    for (_field, errs) in field_entries {
+        for err in errs {
+            let msg = err
+                .message
+                .as_ref()
+                .map(ToString::to_string)
+                .unwrap_or_else(|| format!("Input tidak valid ({})", err.code));
+            if !messages.contains(&msg) {
+                messages.push(msg);
+            }
+        }
+    }
+
+    let message = if messages.is_empty() {
+        "Input tidak valid".to_string()
+    } else {
+        messages.join("; ")
+    };
+
+    AppError::Validation(message)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn register_input_normalizes_and_accepts_valid_boundaries() {
+        let input = RegisterInput::new(
+            "  Ani Wijaya  ".to_string(),
+            "  Ani@Example.COM  ".to_string(),
+            "12345678".to_string(),
+        );
+        assert_eq!(input.name, "Ani Wijaya");
+        assert_eq!(input.email, "ani@example.com");
+        assert_eq!(validate_input(&input), Ok(()));
+
+        let max_name = "a".repeat(50);
+        let max_password = "p".repeat(128);
+        // 64 local + '@' + 189 domain = 254 chars total, valid per RFC/HTML5 limits.
+        let exact_254_email = format!(
+            "{}@{}.{}.{}.com",
+            "u".repeat(64),
+            "a".repeat(63),
+            "b".repeat(63),
+            "c".repeat(57)
+        );
+        assert_eq!(exact_254_email.chars().count(), 254);
+
+        let max_input = RegisterInput::new(max_name, exact_254_email, max_password);
+        assert_eq!(validate_input(&max_input), Ok(()));
+    }
+
+    #[test]
+    fn register_input_rejects_invalid_name_email_and_password() {
+        let blank_name = RegisterInput::new(
+            "   ".to_string(),
+            "ani@example.com".to_string(),
+            "password123".to_string(),
+        );
+        assert!(matches!(
+            validate_input(&blank_name),
+            Err(AppError::Validation(_))
+        ));
+
+        let long_name = RegisterInput::new(
+            "a".repeat(51),
+            "ani@example.com".to_string(),
+            "password123".to_string(),
+        );
+        assert!(matches!(
+            validate_input(&long_name),
+            Err(AppError::Validation(_))
+        ));
+
+        let bad_email = RegisterInput::new(
+            "Ani".to_string(),
+            "bukan-email".to_string(),
+            "password123".to_string(),
+        );
+        assert!(matches!(
+            validate_input(&bad_email),
+            Err(AppError::Validation(_))
+        ));
+
+        let too_long_email = RegisterInput::new(
+            "Ani".to_string(),
+            format!(
+                "{}@{}.{}.{}.com",
+                "u".repeat(64),
+                "a".repeat(63),
+                "b".repeat(63),
+                "c".repeat(58)
+            ),
+            "password123".to_string(),
+        );
+        assert_eq!(too_long_email.email.chars().count(), 255);
+        assert!(matches!(
+            validate_input(&too_long_email),
+            Err(AppError::Validation(_))
+        ));
+
+        let short_pass = RegisterInput::new(
+            "Ani".to_string(),
+            "ani@example.com".to_string(),
+            "1234567".to_string(),
+        );
+        assert!(matches!(
+            validate_input(&short_pass),
+            Err(AppError::Validation(_))
+        ));
+
+        let long_pass = RegisterInput::new(
+            "Ani".to_string(),
+            "ani@example.com".to_string(),
+            "p".repeat(129),
+        );
+        assert!(matches!(
+            validate_input(&long_pass),
+            Err(AppError::Validation(_))
+        ));
+    }
+
+    #[test]
+    fn login_input_normalizes_and_validates() {
+        let ok = LoginInput::new("  USER@Example.COM ".to_string(), "wrong".to_string());
+        assert_eq!(ok.email, "user@example.com");
+        assert_eq!(validate_input(&ok), Ok(()));
+
+        let bad_email = LoginInput::new("invalid".to_string(), "secret123".to_string());
+        assert!(matches!(
+            validate_input(&bad_email),
+            Err(AppError::Validation(_))
+        ));
+
+        let empty_pass = LoginInput::new("user@example.com".to_string(), String::new());
+        assert!(matches!(
+            validate_input(&empty_pass),
+            Err(AppError::Validation(_))
+        ));
+
+        let too_long_pass = LoginInput::new("user@example.com".to_string(), "p".repeat(129));
+        assert!(matches!(
+            validate_input(&too_long_pass),
+            Err(AppError::Validation(_))
+        ));
+    }
+}

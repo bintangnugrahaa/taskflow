@@ -21,8 +21,8 @@ pub async fn create_board(name: String, description: Option<String>) -> Result<B
 
 - **Metode:** `POST` untuk semua endpoint (termasuk yang sifatnya membaca). Request `GET` ke endpoint server function `Json` dibalas `405 Method Not Allowed` (`allow: POST`).
 - **URL:** `<prefix>/<endpoint>` persis (mis. `prefix = "/api"`, `endpoint = "ping"` → `/api/ping`, tanpa hash maupun module path).
-- **Request body:** objek JSON dengan **nama argumen fungsi** sebagai kunci (mis. `{"name":"TaskFlow"}`; field hilang menghasilkan `500` dengan body `Deserialization|missing field ...`). *(Fungsi tanpa argumen `{}` **[VERIFIKASI]** pada tugas endpoint tanpa argumen pertama.)*
-- **Respon sukses:** HTTP `200 OK` (`content-type: application/json`) berisi JSON mentah dari tipe `Ok(T)` (mis. `"pong TaskFlow"`). *(`Result<(), _>` → `null` **[VERIFIKASI]** pada tugas endpoint `()` pertama.)*
+- **Request body:** objek JSON dengan **nama argumen fungsi** sebagai kunci (mis. `{"name":"TaskFlow"}`; untuk fungsi tanpa argumen kirim `{}`; field hilang menghasilkan `500` dengan body `Deserialization|missing field ...`).
+- **Respon sukses:** HTTP `200 OK` (`content-type: application/json`) berisi JSON mentah dari tipe `Ok(T)` (mis. `"pong TaskFlow"`, dan `Result<(), _>` menghasilkan `null`).
 - **Auth:** cookie `taskflow_session` (JWT). Endpoint bertanda 🔓 tidak butuh login; selain itu butuh login.
 - **Error:** `ServerFnError` dengan pesan `"KODE: pesan"`. Di wire HTTP, `ServerFnError::new("VALIDATION: contoh")` membalas **HTTP `500 Internal Server Error`**, header `serverfnerror: /api/<endpoint>`, `content-type: text/plain`, dan body `ServerError|VALIDATION: contoh` (dideserialisasi di klien menjadi `ServerFnError::ServerError("VALIDATION: contoh")`; catatan: `.to_string()` di klien menambah prefix `"error running server function: "`, jadi cocokkan varian `ServerFnError::ServerError(msg)`). Header yang sudah ditulis lewat `ResponseOptions` tetap terkirim bersama respon error.
 
@@ -36,6 +36,7 @@ pub async fn create_board(name: String, description: Option<String>) -> Result<B
 | `INTERNAL` | Kesalahan server (detail hanya di log) | |
 
 > **Terverifikasi di T-004 (2026-12-03):** atribut `#[server(prefix = "/api", endpoint = "...", input = Json, output = Json)]` (dengan impor `Json`), URL final `/api/ping`, `POST` + JSON body argumen, respon `200` JSON mentah, error wire format `500` + `ServerError|...`, serta baca cookie via `leptos_axum::extract::<CookieJar>()` dan tulis `Set-Cookie` via `ResponseOptions::append_header`.
+> **Terverifikasi di T-015 (2026-12-03):** fungsi tanpa argumen (`/api/auth/me`, `/api/auth/logout`) menerima request `{}` dan `Result<(), ServerFnError>` (`/api/auth/logout`) membalas `200 OK` JSON `null`.
 
 Semua ID adalah UUID (string). Semua waktu adalah ISO-8601 UTC (`"2026-12-03T08:15:30Z"`). Role: `"owner" | "member" | "viewer"`.
 

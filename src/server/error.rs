@@ -8,6 +8,7 @@ use std::fmt;
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum AppError {
     Unauthenticated,
+    InvalidCredentials,
     Forbidden,
     NotFound,
     Validation(String),
@@ -21,6 +22,7 @@ impl fmt::Display for AppError {
             Self::Unauthenticated => {
                 f.write_str("UNAUTHENTICATED: Sesi tidak valid atau silakan masuk kembali")
             }
+            Self::InvalidCredentials => f.write_str("UNAUTHENTICATED: Email atau password salah"),
             Self::Forbidden => f.write_str("FORBIDDEN: Anda tidak memiliki izin untuk aksi ini"),
             Self::NotFound => f.write_str("NOT_FOUND: Data tidak ditemukan"),
             Self::Validation(msg) => write!(f, "VALIDATION: {msg}"),
@@ -160,6 +162,10 @@ mod tests {
             (
                 AppError::Unauthenticated,
                 "UNAUTHENTICATED: Sesi tidak valid atau silakan masuk kembali",
+            ),
+            (
+                AppError::InvalidCredentials,
+                "UNAUTHENTICATED: Email atau password salah",
             ),
             (
                 AppError::Forbidden,

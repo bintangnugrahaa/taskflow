@@ -1,1 +1,3 @@
-// Populated in subsequent tasks.
+pub mod user;
+
+pub use user::UserDto;
