@@ -1,0 +1,54 @@
+[package]
+name = "taskflow"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+leptos = "0.8.23"
+leptos_meta = "0.8.7"
+leptos_router = "0.8.17"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+uuid = { version = "1.29.3", features = ["serde"] }
+chrono = { version = "0.4.45", features = ["serde"] }
+wasm-bindgen = "0.2.130"
+console_error_panic_hook = { version = "0.1.7", optional = true }
+gloo-net = { version = "0.8.0", features = ["websocket"], optional = true }
+futures-util = "0.3.34"
+
+leptos_axum = { version = "0.8.10", optional = true }
+axum = { version = "0.8.9", features = ["ws", "macros"], optional = true }
+axum-extra = { version = "0.12.6", features = ["cookie"], optional = true }
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "signal", "sync", "time"], optional = true }
+tower-http = { version = "0.7.1", features = ["trace"], optional = true }
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "tls-none", "postgres", "uuid", "chrono", "migrate", "macros", "json"], optional = true }
+jsonwebtoken = { version = "12.0.0", features = ["rust_crypto"], optional = true }
+argon2 = { version = "0.6.0", optional = true }
+validator = { version = "0.21.0", features = ["derive"], optional = true }
+tracing = { version = "0.1.44", optional = true }
+tracing-subscriber = { version = "0.3.23", features = ["env-filter"], optional = true }
+thiserror = { version = "2.0.21", optional = true }
+dotenvy = { version = "0.15.7", optional = true }
+
+[features]
+hydrate = ["leptos/hydrate", "dep:console_error_panic_hook", "dep:gloo-net"]
+ssr = [
+  "leptos/ssr", "leptos_meta/ssr", "leptos_router/ssr",
+  "dep:leptos_axum", "dep:axum", "dep:axum-extra", "dep:tokio", "dep:tower-http",
+  "dep:sqlx", "dep:jsonwebtoken", "dep:argon2", "dep:validator",
+  "dep:tracing", "dep:tracing-subscriber", "dep:thiserror", "dep:dotenvy",
+]
+
+[package.metadata.leptos]
+output-name = "taskflow"
+site-root = "target/site"
+site-pkg-dir = "pkg"
+assets-dir = "public"
+# tailwind-input-file = "style/tailwind.css" # diaktifkan di T-002 saat style/tailwind.css dibuat
+site-addr = "127.0.0.1:3000"
+reload-port = 3001
+bin-features = ["ssr"]
+lib-features = ["hydrate"]
