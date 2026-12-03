@@ -59,9 +59,7 @@ jobs:
       - name: Run clippy (WASM)
         run: cargo clippy --features hydrate --target wasm32-unknown-unknown -- -D warnings
 
-      # TODO(T-011): Remove continue-on-error once migrations and .sqlx/ offline query cache are added in T-011.
       - name: Check SQLx offline cache
-        continue-on-error: true
         env:
           DATABASE_URL: postgres://taskflow:taskflow@localhost:5432/taskflow
         run: cargo sqlx prepare --check -- --features ssr
