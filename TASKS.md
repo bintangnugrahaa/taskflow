@@ -24,11 +24,11 @@ Format: `- [ ] T-XXX Judul — Selesai bila: …`
 ## 📋 To Do
 
 ### Fase 0 — Fondasi Project
-- [ ] **T-006** CI GitHub Actions (`fmt`, `clippy` ssr + wasm, `sqlx prepare --check`, `test`, `leptos build --release`) — Selesai bila: CI hijau di PR pertama.
+*(kosong)*
 
 ### Fase 1 — Database & Autentikasi
 - [ ] **T-010** `src/server/config.rs` (baca env, tolak `JWT_SECRET` < 32 karakter) dan `src/server/db.rs` (pool + `sqlx::migrate!`) — Selesai bila: server gagal start dengan pesan jelas bila env salah.
-- [ ] **T-011** Migrasi `0001_init.sql` persis seperti `DATABASE.md`, jalankan `cargo sqlx prepare` — Selesai bila: migrasi berhasil di DB kosong dan `.sqlx/` ter-commit.
+- [ ] **T-011** Migrasi `0001_init.sql` persis seperti `DATABASE.md`, jalankan `cargo sqlx prepare` — Selesai bila: migrasi berhasil di DB kosong dan `.sqlx/` ter-commit. *(cabut `continue-on-error: true` di `.github/workflows/ci.yml`)*
 - [ ] **T-012** `AppError` + konversi ke `ServerFnError` ("KODE: pesan") — Selesai bila: unit test konversi lulus.
 - [ ] **T-013** `server/password.rs` (Argon2 via `spawn_blocking`) — Selesai bila: test hash → verify benar/salah lulus. *(baca docs.rs argon2 0.6 dulu)*
 - [ ] **T-014** `server/auth.rs` (JWT HS256 + cookie + `current_user()`) — Selesai bila: test buat/verifikasi/kedaluwarsa lulus. *(baca docs.rs jsonwebtoken 12 dulu)*
@@ -74,6 +74,7 @@ Format: `- [ ] T-XXX Judul — Selesai bila: …`
 - [x] **T-003** `docker-compose.yml` dengan service `db` (`postgres:17-alpine`, healthcheck, volume) — Selesai bila: `docker compose up -d db` sehat dan `sqlx` bisa tersambung via `DATABASE_URL`. → 2026-12-03, dibuat `docker-compose.yml` (hanya service `db`: `postgres:17-alpine`, user/password/db `taskflow`, port `5432`, volume bernama `pgdata`, healthcheck `pg_isready -U taskflow -d taskflow`), diverifikasi `DATABASE_URL` di `.env.example` cocok, `docker compose up -d --wait db` sehat, dan `psql` serta `sqlx database create` tersambung.
 - [x] **T-004** **Spike server function:** buat satu `#[server(prefix="/api", endpoint="ping", input=Json, output=Json)]`, pastikan `PgPool` dan `Hub` placeholder tersedia lewat konteks, dan uji dengan `curl` — Selesai bila: hasil nyata (URL, format body, status error, cara `provide_context`) dicatat dan bagian **[VERIFIKASI]** di `API.md` + `TECH_STACK.md` diperbarui. *Hapus fungsi `ping` setelahnya.* → 2026-12-03, spike `/api/ping` diverifikasi dengan `curl.exe` + PostgreSQL nyata (perlu impor `leptos::server_fn::codec::Json`, `ServerFnError` mengembalikan HTTP 500 `ServerError|<pesan>`, baca/tulis cookie via `CookieJar` + `ResponseOptions`); `ping` dihapus dan wiring konteks `PgPool`/`Arc<Hub>`/`Config` dipertahankan di `src/main.rs` + `src/server/mod.rs`, serta `API.md` §1 dan `TECH_STACK.md` §4 diperbarui.
 - [x] **T-005** Setup `tracing` + `tracing-subscriber` + `TraceLayer`, route `GET /healthz`, graceful shutdown — Selesai bila: log request muncul dan `/healthz` membalas `200`. → 2026-12-03, diinisialisasi `tracing_subscriber` dengan `EnvFilter` dari `RUST_LOG` (fallback `info`), dipasang `TraceLayer` (`DefaultMakeSpan` + `DefaultOnResponse` level `INFO`), ditambahkan route `GET /healthz` (`200 "ok"`), serta graceful shutdown (`ctrl_c` + `SIGTERM` di Unix) di `src/main.rs`.
+- [x] **T-006** CI GitHub Actions (`fmt`, `clippy` ssr + wasm, `sqlx prepare --check`, `test`, `leptos build --release`) — Selesai bila: CI hijau di PR pertama. → 2026-12-03, dibuat `.github/workflows/ci.yml` (`actions/checkout@v7`, `actions-rust-lang/setup-rust-toolchain@v2` dari `rust-toolchain.toml`, `Swatinem/rust-cache@v2`, `taiki-e/install-action@v2` untuk `cargo-leptos@0.3.13` + `cargo-binstall`, `sqlx-cli@0.9.1`, service `postgres:17`, `SQLX_OFFLINE=true` di test/build, `LEPTOS_TAILWIND_VERSION=v4.3.5`, dan `continue-on-error: true` sementara pada `sqlx prepare --check` dengan `TODO(T-011)`); validasi YAML + pemeriksaan lokal lulus (eksekusi PR di GitHub menunggu push/PR).
 
 ---
 

@@ -1,0 +1,79 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  ci:
+    name: Build & Test
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: taskflow
+          POSTGRES_PASSWORD: taskflow
+          POSTGRES_DB: taskflow
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U taskflow -d taskflow"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install Rust toolchain from rust-toolchain.toml
+        uses: actions-rust-lang/setup-rust-toolchain@v2
+        with:
+          cache: false
+          build-warnings: ""
+
+      - name: Cache Cargo dependencies and binaries
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install cargo-leptos and cargo-binstall
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-leptos@0.3.13,cargo-binstall
+
+      - name: Install sqlx-cli
+        run: |
+          if ! command -v sqlx >/dev/null 2>&1 || ! sqlx --version | grep -q "0.9.1"; then
+            cargo binstall --no-confirm --disable-strategies=compile sqlx-cli@0.9.1 \
+              || cargo install sqlx-cli --version 0.9.1 --no-default-features --features rustls,postgres
+          fi
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Run clippy (SSR)
+        run: cargo clippy --features ssr -- -D warnings
+
+      - name: Run clippy (WASM)
+        run: cargo clippy --features hydrate --target wasm32-unknown-unknown -- -D warnings
+
+      # TODO(T-011): Remove continue-on-error once migrations and .sqlx/ offline query cache are added in T-011.
+      - name: Check SQLx offline cache
+        continue-on-error: true
+        env:
+          DATABASE_URL: postgres://taskflow:taskflow@localhost:5432/taskflow
+        run: cargo sqlx prepare --check -- --features ssr
+
+      - name: Run tests
+        env:
+          SQLX_OFFLINE: "true"
+          DATABASE_URL: postgres://taskflow:taskflow@localhost:5432/taskflow
+        run: cargo test --features ssr
+
+      - name: Build release bundle
+        env:
+          SQLX_OFFLINE: "true"
+          LEPTOS_TAILWIND_VERSION: v4.3.5
+        run: cargo leptos build --release
