@@ -46,7 +46,7 @@ Satu package, dua target build (`ssr` untuk server, `hydrate` untuk WASM). `Carg
 | `tower-http` | 0.7.1 | `trace` |
 | `sqlx` | 0.9.1 | `default-features = false`, fitur: `runtime-tokio`, `tls-none`, `postgres`, `uuid`, `chrono`, `migrate`, `macros`, `json` **[VERIFIKASI]** |
 | `jsonwebtoken` | 12.0.0 | **`rust_crypto`** (wajib memilih provider kripto; tanpa ini tidak jalan) **[VERIFIKASI]** |
-| `argon2` | 0.6.0 | fitur default (sudah mencakup `password-hash`) **[VERIFIKASI]** |
+| `argon2` | 0.6.0 | fitur default (mencakup `alloc`, `getrandom`, `password-hash`) |
 | `validator` | 0.21.0 | `derive` **[VERIFIKASI]** |
 | `tracing` | 0.1.44 | |
 | `tracing-subscriber` | 0.3.23 | `env-filter` (`fmt` aktif via `default`) |
@@ -167,9 +167,12 @@ LEPTOS_SITE_ADDR=127.0.0.1:3000
 ### jsonwebtoken 12 **[VERIFIKASI]**
 - Wajib mengaktifkan backend kripto (`rust_crypto`). Klaim minimal: `sub`, `iat`, `exp`. Algoritma: `HS256` saja. Selalu validasi `exp`.
 
-### argon2 0.6 **[VERIFIKASI]**
-- Rilis 0.6 memakai `password-hash` 0.6; tipe `SaltString` dan sumber RNG berbeda dari contoh tutorial 0.5. Baca docs.rs versi ini sebelum menulis `hash_password` / `verify_password`. Pakai parameter default `Argon2::default()` (Argon2id).
-- Hashing itu berat CPU: jalankan lewat `tokio::task::spawn_blocking`.
+### argon2 0.6
+- **Terverifikasi di T-013 (2026-12-03):** fitur default `argon2` 0.6.0 (`alloc`, `getrandom`, `password-hash`) memakai `password-hash` 0.6.1 + `phc` 0.6.1 + `getrandom` 0.4, sehingga **tidak** butuh crate `rand`, `OsRng`, maupun `SaltString` seperti tutorial 0.5.
+- Impor `argon2::{Argon2, password_hash::{self, PasswordHasher, PasswordVerifier, phc::PasswordHash}}` (hindari `password_hash::PasswordHash` yang sudah `deprecated`).
+- Hash: `Argon2::default().hash_password(password.as_bytes())?.to_string()` otomatis menghasilkan salt acak 16 byte via `getrandom` dan string PHC Argon2id v19 (`$argon2id$v=19$m=19456,t=2,p=1$...`).
+- Verifikasi: `let parsed = PasswordHash::new(hash)?; Argon2::default().verify_password(password.as_bytes(), &parsed)` (`Err(password_hash::Error::PasswordInvalid)` berarti password salah; error lain berarti format/parameter hash rusak).
+- Hashing maupun verifikasi Argon2id berat CPU/memori: jalankan keduanya di dalam `tokio::task::spawn_blocking`.
 
 ### validator 0.21 **[VERIFIKASI]**
 - `#[derive(Validate)]` dengan `#[validate(length(min = 1, max = 50))]`, `#[validate(email)]`. Dipakai hanya di sisi server (struct validasi di `src/server/validation.rs`).
