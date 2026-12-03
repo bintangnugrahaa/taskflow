@@ -1,0 +1,31 @@
+@import "tailwindcss";
+@source "../src/**/*.rs";
+
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("/fonts/InterVariable.woff2") format("woff2");
+}
+
+@theme {
+  /* Font */
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+
+  /* Primary (biru) */
+  --color-primary-50:  #eff6ff;
+  --color-primary-100: #dbeafe;
+  --color-primary-500: #3b82f6;
+  --color-primary-600: #2563eb;
+  --color-primary-700: #1d4ed8;
+
+  /* Netral: pakai skala slate bawaan Tailwind (slate-50 … slate-900) */
+
+  /* Status */
+  --color-success-100: #dcfce7;  --color-success-600: #16a34a;  --color-success-700: #15803d;
+  --color-warning-100: #fef3c7;  --color-warning-600: #d97706;
+  --color-danger-100:  #fee2e2;  --color-danger-600:  #dc2626;  --color-danger-700:  #b91c1c;
+}
+
+body { @apply bg-slate-100 text-slate-900 font-sans antialiased; }
