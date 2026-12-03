@@ -1,0 +1,203 @@
+# TECH_STACK.md — Kunci Versi
+
+> Versi di bawah diverifikasi ke crates.io / npm pada **2026-12-03**. Jangan memakai versi lain, jangan menambah library lain, dan jangan mengandalkan ingatan tentang API-nya. Banyak crate di sini sudah melewati versi yang dikenal di tutorial lama.
+>
+> Tanda **[VERIFIKASI]** = API/fitur berubah di versi ini dan belum diuji di proyek. Cek `docs.rs/<crate>/<versi>` sebelum menulis kode, lalu catat hasilnya di sini.
+
+## 1. Toolchain
+
+| Alat | Versi | Catatan |
+|------|-------|---------|
+| Rust | **1.94.0** (minimum) | Dikunci di `rust-toolchain.toml`: `channel = "1.94.0"`, `components = ["rustfmt","clippy"]`, `targets = ["wasm32-unknown-unknown"]`. Syarat MSRV tertinggi: `sqlx` 0.9.1 (1.94) |
+| `cargo-leptos` | **0.3.13** | `cargo install cargo-leptos --locked --version 0.3.13`. Mengunduh `wasm-bindgen-cli` dan Tailwind otomatis |
+| `sqlx-cli` | **0.9.1** | `cargo install sqlx-cli --locked --version 0.9.1 --no-default-features --features rustls,postgres` |
+| PostgreSQL | **17** | Image Docker `postgres:17-alpine` |
+| Docker / Compose | Compose v2 | Perintah `docker compose` (bukan `docker-compose`) |
+| Tailwind CSS | **4.3.5** | Dijalankan oleh `cargo-leptos` (standalone CLI). Tanpa Node/npm |
+
+## 2. Dependency Rust (`Cargo.toml`)
+
+Satu package, dua target build (`ssr` untuk server, `hydrate` untuk WASM). `Cargo.lock` **wajib di-commit**.
+
+### Dipakai di server **dan** browser (non-optional)
+
+| Crate | Versi | Fitur |
+|-------|-------|-------|
+| `leptos` | 0.8.23 | (fitur `ssr` / `hydrate` diatur lewat `[features]`) |
+| `leptos_meta` | 0.8.7 | |
+| `leptos_router` | 0.8.17 | |
+| `serde` | 1.0.229 | `derive` |
+| `serde_json` | 1.0.154 | |
+| `uuid` | 1.29.3 | `serde` (tanpa `v4`; ID dibuat oleh PostgreSQL) |
+| `chrono` | 0.4.45 | `serde` |
+| `wasm-bindgen` | 0.2.130 | Untuk entry `hydrate()`. Versi akhir ditentukan `Cargo.lock`; `cargo-leptos` menyesuaikan CLI-nya |
+| `console_error_panic_hook` | 0.1.7 | Hanya `hydrate` |
+| `gloo-net` | 0.8.0 | `websocket` (klien WebSocket di browser; hanya `hydrate`) |
+| `futures-util` | 0.3.34 | Untuk `split()`, `StreamExt`, `SinkExt` |
+
+### Hanya server (`optional = true`, aktif lewat fitur `ssr`)
+
+| Crate | Versi | Fitur |
+|-------|-------|-------|
+| `axum` | 0.8.9 | `ws`, `macros` |
+| `axum-extra` | 0.12.6 | `cookie` |
+| `leptos_axum` | 0.8.10 | |
+| `tokio` | 1.54.1 | `rt-multi-thread`, `macros`, `signal`, `sync`, `time` |
+| `tower-http` | 0.7.1 | `trace` |
+| `sqlx` | 0.9.1 | `default-features = false`, fitur: `runtime-tokio`, `tls-none`, `postgres`, `uuid`, `chrono`, `migrate`, `macros`, `json` **[VERIFIKASI]** |
+| `jsonwebtoken` | 12.0.0 | **`rust_crypto`** (wajib memilih provider kripto; tanpa ini tidak jalan) **[VERIFIKASI]** |
+| `argon2` | 0.6.0 | fitur default (+ `password-hash`) **[VERIFIKASI]** |
+| `validator` | 0.21.0 | `derive` **[VERIFIKASI]** |
+| `tracing` | 0.1.44 | |
+| `tracing-subscriber` | 0.3.23 | `env-filter`, `fmt` |
+| `thiserror` | 2.0.21 | Untuk `AppError` |
+| `dotenvy` | 0.15.7 | Muat `.env` saat dev |
+
+### Dikunci tapi **TIDAK dipakai** di MVP
+
+| Nama | Alasan |
+|------|--------|
+| `lettre` 0.11.25 | Email dikeluarkan dari MVP (lihat `PRD.md`). **Jangan** masukkan ke `Cargo.toml` sampai ada tugas resminya. Saat itu: fitur `tokio1-rustls-tls`, `smtp-transport`, `builder` |
+| **Trunk** | Mode yang dipilih adalah SSR + `cargo-leptos` (satu binary). Trunk untuk CSR murni. **Jangan dipakai**, jangan buat `index.html` / `Trunk.toml` |
+
+### Tambahan yang sengaja **tidak** dipakai
+`rand` (argon2 menyediakan RNG sendiri), `anyhow`, `chrono-tz`, `reqwest`, `tower` langsung, `once_cell`/`lazy_static`, `dashmap`, library DnD, library UI.
+
+### Kerangka `Cargo.toml` (acuan)
+
+```toml
+[package]
+name = "taskflow"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+leptos = "0.8.23"
+leptos_meta = "0.8.7"
+leptos_router = "0.8.17"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+uuid = { version = "1.29.3", features = ["serde"] }
+chrono = { version = "0.4.45", features = ["serde"] }
+wasm-bindgen = "0.2.130"
+console_error_panic_hook = { version = "0.1.7", optional = true }
+gloo-net = { version = "0.8.0", features = ["websocket"], optional = true }
+futures-util = "0.3.34"
+
+leptos_axum = { version = "0.8.10", optional = true }
+axum = { version = "0.8.9", features = ["ws", "macros"], optional = true }
+axum-extra = { version = "0.12.6", features = ["cookie"], optional = true }
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "signal", "sync", "time"], optional = true }
+tower-http = { version = "0.7.1", features = ["trace"], optional = true }
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "tls-none", "postgres", "uuid", "chrono", "migrate", "macros", "json"], optional = true }
+jsonwebtoken = { version = "12.0.0", features = ["rust_crypto"], optional = true }
+argon2 = { version = "0.6.0", optional = true }
+validator = { version = "0.21.0", features = ["derive"], optional = true }
+tracing = { version = "0.1.44", optional = true }
+tracing-subscriber = { version = "0.3.23", features = ["env-filter"], optional = true }
+thiserror = { version = "2.0.21", optional = true }
+dotenvy = { version = "0.15.7", optional = true }
+
+[features]
+hydrate = ["leptos/hydrate", "dep:console_error_panic_hook", "dep:gloo-net"]
+ssr = [
+  "leptos/ssr", "leptos_meta/ssr", "leptos_router/ssr",
+  "dep:leptos_axum", "dep:axum", "dep:axum-extra", "dep:tokio", "dep:tower-http",
+  "dep:sqlx", "dep:jsonwebtoken", "dep:argon2", "dep:validator",
+  "dep:tracing", "dep:tracing-subscriber", "dep:thiserror", "dep:dotenvy",
+]
+
+[package.metadata.leptos]
+output-name = "taskflow"
+site-root = "target/site"
+site-pkg-dir = "pkg"
+assets-dir = "public"
+tailwind-input-file = "style/tailwind.css"
+site-addr = "127.0.0.1:3000"
+reload-port = 3001
+bin-features = ["ssr"]
+lib-features = ["hydrate"]
+```
+
+> Kerangka ini hanya titik awal. Jika `cargo leptos` mengeluh soal fitur/profil, perbaiki dan catat perubahannya di sini.
+
+## 3. Konfigurasi Lingkungan
+
+`.env.example` (salin ke `.env`; jangan commit `.env`):
+
+```env
+DATABASE_URL=postgres://taskflow:taskflow@localhost:5432/taskflow
+JWT_SECRET=ganti-dengan-string-acak-minimal-32-karakter
+JWT_TTL_HOURS=168
+COOKIE_SECURE=false          # true di produksi (HTTPS)
+RUST_LOG=info,taskflow=debug,sqlx=warn
+LEPTOS_SITE_ADDR=127.0.0.1:3000
+```
+
+## 4. Jebakan Versi (sering salah ditulis AI)
+
+### Leptos 0.8 (bukan 0.6 / 0.7 lama)
+- ❌ `cx: Scope`, `create_signal`, `create_rw_signal`, `create_resource`, `create_action`, `create_effect`
+- ✅ `signal(0)`, `RwSignal::new(..)`, `Resource::new(source, fetcher)`, `Action::new(..)`, `ServerAction::<Fn>::new()`, `Effect::new(..)`
+- Route memakai makro `path!`: `<Route path=path!("/boards/:id") view=BoardPage />`, di dalam `<Router>` dan `<Routes fallback=NotFound>`.
+- Parameter route: `use_params_map()` / `#[derive(Params)]` + `use_params::<T>()`.
+- Hydrate: entry `leptos::mount::hydrate_body(App)`; server memakai fungsi `shell(options)` yang merender `<!DOCTYPE html>`, `<HydrationScripts>`, `<AutoReload>`.
+- Kode `Effect::new` **tidak berjalan di server**. Di situlah WebSocket klien dibuka.
+- Server function: `#[server]` + `Result<T, ServerFnError>`. Konvensi proyek ada di `API.md`.
+- `leptos_axum` butuh `provide_context` untuk `PgPool`, `Hub`, `Config`, dan handler server function harus memakai varian `*_with_context` agar konteks itu tersedia. **[VERIFIKASI]** di tugas T-004.
+
+### Axum 0.8 (bukan 0.7)
+- ❌ Path `/:id` dan `/*rest` → ✅ `/{id}` dan `/{*rest}`
+- ❌ `#[async_trait]` untuk extractor buatan sendiri → tidak diperlukan.
+- `axum::serve(listener, app)` dengan `tokio::net::TcpListener`.
+- WebSocket (`axum::extract::ws`): `Message::Text` membawa `Utf8Bytes`, konversi pakai `.into()`. Memecah socket: `let (mut tx, mut rx) = socket.split();`.
+
+### SQLx 0.9 **[VERIFIKASI]**
+- Makro `query!`/`query_as!` butuh `DATABASE_URL` saat compile **atau** folder `.sqlx/` + `SQLX_OFFLINE=true`.
+- Harus memilih runtime + TLS lewat fitur (`runtime-tokio`, `tls-none`). Jika DB produksi butuh TLS, ganti fitur TLS dan catat di sini.
+- Kolom `TIMESTAMPTZ` → `chrono::DateTime<chrono::Utc>`; `UUID` → `uuid::Uuid`.
+
+### jsonwebtoken 12 **[VERIFIKASI]**
+- Wajib mengaktifkan backend kripto (`rust_crypto`). Klaim minimal: `sub`, `iat`, `exp`. Algoritma: `HS256` saja. Selalu validasi `exp`.
+
+### argon2 0.6 **[VERIFIKASI]**
+- Rilis 0.6 memakai `password-hash` 0.6; tipe `SaltString` dan sumber RNG berbeda dari contoh tutorial 0.5. Baca docs.rs versi ini sebelum menulis `hash_password` / `verify_password`. Pakai parameter default `Argon2::default()` (Argon2id).
+- Hashing itu berat CPU: jalankan lewat `tokio::task::spawn_blocking`.
+
+### validator 0.21 **[VERIFIKASI]**
+- `#[derive(Validate)]` dengan `#[validate(length(min = 1, max = 50))]`, `#[validate(email)]`. Dipakai hanya di sisi server (struct validasi di `src/server/validation.rs`).
+
+### Tailwind 4 (bukan 3)
+- ❌ `tailwind.config.js`, `@tailwind base;`, `@tailwind utilities;`
+- ✅ File `style/tailwind.css` berisi `@import "tailwindcss";`, token di blok `@theme { ... }`, dan `@source "../src/**/*.rs";` agar class di file Rust terdeteksi.
+- Penamaan utilitas berubah: `shadow-sm` → `shadow-xs`, `shadow` → `shadow-sm`, `rounded` → `rounded-sm`, `outline-none` → `outline-hidden`, `bg-gradient-*` → `bg-linear-*`.
+
+### tracing
+- Inisialisasi sekali di `main.rs`: `tracing_subscriber::fmt().with_env_filter(EnvFilter::from_default_env()).init();`
+- Gunakan `tower_http::trace::TraceLayer` untuk log request.
+
+## 5. CI (GitHub Actions)
+
+File `.github/workflows/ci.yml`, trigger `push` dan `pull_request`:
+
+1. Checkout; pasang Rust dari `rust-toolchain.toml` (+ target wasm); cache cargo.
+2. Service `postgres:17` untuk test.
+3. `cargo fmt --all -- --check`
+4. `cargo clippy --features ssr -- -D warnings`
+5. `cargo clippy --features hydrate --target wasm32-unknown-unknown -- -D warnings`
+6. `cargo sqlx prepare --check -- --features ssr` (pastikan `.sqlx/` mutakhir)
+7. `cargo test --features ssr` dengan `SQLX_OFFLINE=true` dan `DATABASE_URL` ke service postgres
+8. `cargo leptos build --release`
+
+## 6. Docker
+
+- **`Dockerfile`** multi-stage: stage *builder* (`rust:1.94-bookworm`, pasang `cargo-leptos` 0.3.13 + target wasm, `SQLX_OFFLINE=true`, `cargo leptos build --release`) → stage *runtime* (`debian:bookworm-slim`, salin binary `target/release/taskflow` dan `target/site`). Jalankan sebagai user non-root.
+- **`docker-compose.yml`**: service `db` (`postgres:17-alpine`, volume, healthcheck `pg_isready`) dan `app` (build dari `Dockerfile`, `depends_on: db: condition: service_healthy`, env dari `.env`, `LEPTOS_SITE_ADDR=0.0.0.0:3000`, port `3000:3000`).
+- Migrasi dijalankan otomatis saat startup lewat `sqlx::migrate!("./migrations")`.
+
+## 7. Aturan Perubahan Versi
+
+Menaikkan/menurunkan versi, atau menambah crate, hanya lewat tugas khusus di `TASKS.md` yang disetujui manusia. Setelah itu perbarui file ini, `Cargo.toml`, dan `Cargo.lock` sekaligus.

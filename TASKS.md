@@ -1,0 +1,84 @@
+# TASKS.md — Progress Kamu & AI
+
+> Satu-satunya tempat melacak pekerjaan. Terakhir diperbarui: 2026-12-03.
+
+## Aturan
+
+1. **Maksimal 1 item di Doing.** Selesaikan atau kembalikan ke To Do sebelum mengambil yang lain.
+2. Kerjakan item **berurutan** menurut ID kecuali manusia menyuruh lain. Setiap fase bergantung pada fase sebelumnya.
+3. Item selesai hanya jika memenuhi *Definition of Done* di `AGENTS.md` **dan** kriteria "Selesai bila" miliknya.
+4. Pindahkan item dengan memotong-tempel barisnya antar bagian. Saat masuk Done, tambahkan catatan satu baris: `→ tanggal, apa yang berubah, keputusan penting`.
+5. Pekerjaan baru yang ditemukan → tambahkan ke To Do (fase yang cocok, ID berikutnya). Jangan dikerjakan sekarang.
+6. Item tidak boleh melanggar bagian "JANGAN dibuat dulu" di `PRD.md`.
+
+Format: `- [ ] T-XXX Judul — Selesai bila: …`
+
+---
+
+## 🔄 Doing
+
+*(kosong — ambil item pertama dari To Do)*
+
+---
+
+## 📋 To Do
+
+### Fase 0 — Fondasi Project
+- [ ] **T-001** Scaffold project `cargo-leptos` (SSR + Axum) dengan struktur folder `ARCHITECTURE.md`, `Cargo.toml` mengikuti `TECH_STACK.md`, `rust-toolchain.toml`, `rustfmt.toml`, `.gitignore`, `.env.example` — Selesai bila: `cargo leptos watch` menampilkan halaman "TaskFlow" di `127.0.0.1:3000` dan hydration berjalan (tombol contoh bisa diklik).
+- [ ] **T-002** Integrasi Tailwind 4 lewat `cargo-leptos`: `style/tailwind.css` (token `@theme`, `@source`, font Inter self-host) sesuai `DESIGN.md` — Selesai bila: class `bg-primary-600` dan `bg-slate-100` terlihat di browser.
+- [ ] **T-003** `docker-compose.yml` dengan service `db` (`postgres:17-alpine`, healthcheck, volume) — Selesai bila: `docker compose up -d db` sehat dan `sqlx` bisa tersambung via `DATABASE_URL`.
+- [ ] **T-004** **Spike server function:** buat satu `#[server(prefix="/api", endpoint="ping", input=Json, output=Json)]`, pastikan `PgPool` dan `Hub` placeholder tersedia lewat konteks, dan uji dengan `curl` — Selesai bila: hasil nyata (URL, format body, status error, cara `provide_context`) dicatat dan bagian **[VERIFIKASI]** di `API.md` + `TECH_STACK.md` diperbarui. *Hapus fungsi `ping` setelahnya.*
+- [ ] **T-005** Setup `tracing` + `tracing-subscriber` + `TraceLayer`, route `GET /healthz`, graceful shutdown — Selesai bila: log request muncul dan `/healthz` membalas `200`.
+- [ ] **T-006** CI GitHub Actions (`fmt`, `clippy` ssr + wasm, `sqlx prepare --check`, `test`, `leptos build --release`) — Selesai bila: CI hijau di PR pertama.
+
+### Fase 1 — Database & Autentikasi
+- [ ] **T-010** `src/server/config.rs` (baca env, tolak `JWT_SECRET` < 32 karakter) dan `src/server/db.rs` (pool + `sqlx::migrate!`) — Selesai bila: server gagal start dengan pesan jelas bila env salah.
+- [ ] **T-011** Migrasi `0001_init.sql` persis seperti `DATABASE.md`, jalankan `cargo sqlx prepare` — Selesai bila: migrasi berhasil di DB kosong dan `.sqlx/` ter-commit.
+- [ ] **T-012** `AppError` + konversi ke `ServerFnError` ("KODE: pesan") — Selesai bila: unit test konversi lulus.
+- [ ] **T-013** `server/password.rs` (Argon2 via `spawn_blocking`) — Selesai bila: test hash → verify benar/salah lulus. *(baca docs.rs argon2 0.6 dulu)*
+- [ ] **T-014** `server/auth.rs` (JWT HS256 + cookie + `current_user()`) — Selesai bila: test buat/verifikasi/kedaluwarsa lulus. *(baca docs.rs jsonwebtoken 12 dulu)*
+- [ ] **T-015** `repo/users.rs` + server function `auth/register`, `auth/login`, `auth/logout`, `auth/me` dengan validasi (`validation.rs`) — Selesai bila: curl register → login → me → logout bekerja; email ganda → `CONFLICT`.
+- [ ] **T-016** Halaman `/login`, `/register`, state auth, proteksi route, navbar dengan tombol Keluar — Selesai bila: alur daftar → masuk → keluar berjalan di browser dan `/boards` tanpa login diarahkan ke `/login`.
+
+### Fase 2 — Board & Anggota
+- [ ] **T-020** `authz.rs` (`require_role`, urutan hak owner > member > viewer) + unit test matriks role — Selesai bila: semua kombinasi role × aksi di `PRD.md` teruji.
+- [ ] **T-021** `repo/boards.rs` + `repo/members.rs` + `api/boards.rs` (`list`, `create` transaksional, `get` tanpa lists dulu, `update`, `delete`) — Selesai bila: test integrasi: pembuat jadi owner; non-anggota mendapat `NOT_FOUND`.
+- [ ] **T-022** Halaman `/boards` (daftar, buat board, state kosong) — Selesai bila: board baru muncul tanpa reload penuh.
+- [ ] **T-023** `api/members.rs` (`add`, `set_role`, `remove`, `leave`) termasuk aturan owner dan reset assignee — Selesai bila: test otorisasi lulus (member/viewer ditolak, owner tidak bisa dikeluarkan).
+- [ ] **T-024** Modal Anggota di halaman board (daftar, tambah via email, ubah role, keluarkan) + badge role — Selesai bila: owner mengelola anggota; member/viewer hanya melihat dan bisa "Keluar".
+
+### Fase 3 — List & Card
+- [ ] **T-030** `repo/lists.rs` + `api/lists.rs` + `boards/get` mengembalikan lists terurut — Selesai bila: test CRUD list + otorisasi lulus.
+- [ ] **T-031** `repo/cards.rs` + `api/cards.rs` (`create`, `get` tanpa komentar dulu, `update`, `move`, `assign` tanpa notifikasi, `delete`) — Selesai bila: test: pindah card ke list board lain ditolak; assign ke viewer ditolak.
+- [ ] **T-032** UI board: kolom list, card, tambah/rename/hapus list, tambah card — Selesai bila: sesuai `DESIGN.md`; tombol edit disembunyikan untuk Viewer.
+- [ ] **T-033** Modal card (edit judul/deskripsi, pilih assignee, hapus) — Selesai bila: perubahan tersimpan dan tampil di kolom.
+- [ ] **T-034** Drag-and-drop HTML5 untuk card (antar list + urutan) dan list (urutan), hitung posisi sesuai `ARCHITECTURE.md` §5.4 — Selesai bila: urutan bertahan setelah reload; unit test fungsi hitung posisi lulus.
+
+### Fase 4 — Komentar
+- [ ] **T-040** `repo/comments.rs` + `api/comments.rs` (`create`, `delete`) dan `cards/get` menyertakan komentar + `comment_count` di `CardSummary` — Selesai bila: test: viewer ditolak; member hanya hapus milik sendiri; owner hapus semua.
+- [ ] **T-041** UI komentar di modal card (daftar, form, hapus) — Selesai bila: komentar baru langsung tampil; kontrol sesuai role.
+
+### Fase 5 — Notifikasi Real-time
+- [ ] **T-050** `repo/notifications.rs` + `api/notifications.rs` (`list`, `unread_count`, `mark_read`, `mark_all_read`) — Selesai bila: test: hanya bisa baca/ubah milik sendiri.
+- [ ] **T-051** `ws/hub.rs` + `ws/handler.rs` (`GET /ws`, verifikasi JWT cookie + `Origin`, banyak koneksi per user) — Selesai bila: test unit hub (register/kirim/unregister) lulus dan koneksi tanpa cookie ditolak.
+- [ ] **T-052** `server/notify.rs` dan pemicu di `members/add`, `cards/assign`, `comments/create` sesuai tabel penerima di `PRD.md` — Selesai bila: test: pelaku tidak menerima notifikasi untuk aksinya sendiri; penerima tidak duplikat.
+- [ ] **T-053** Klien WS (`state/notifications.rs`, `gloo-net`, reconnect backoff, hanya di `Effect`) + lonceng + dropdown + toast — Selesai bila: skenario 2 browser: A menambah B → B melihat badge dan toast **tanpa refresh**.
+
+### Fase 6 — Finalisasi
+- [ ] **T-060** `Dockerfile` multi-stage + service `app` di `docker-compose.yml` — Selesai bila: `docker compose up --build` dari repo bersih menjalankan aplikasi utuh di `localhost:3000`.
+- [ ] **T-061** Penyempurnaan UI: state loading/kosong/error di semua halaman, konfirmasi hapus, tampilan 404 — Selesai bila: cek manual seluruh alur di `PRD.md` §4 tanpa error.
+- [ ] **T-062** `README.md` singkat (setup, perintah, tautan ke dokumen) dan audit akhir terhadap "Definisi MVP Selesai" — Selesai bila: semua poin di `PRD.md` §8 terpenuhi.
+
+---
+
+## ✅ Done
+
+- [x] **T-000** Menyusun dokumen panduan (`AGENTS.md`, `PRD.md`, `TECH_STACK.md`, `TASKS.md`, `ARCHITECTURE.md`, `DATABASE.md`, `API.md`, `DESIGN.md`) → 2026-12-03, keputusan awal: SSR + `cargo-leptos` (bukan Trunk), role per-board (Owner/Member/Viewer), notifikasi in-app via WebSocket saja (tanpa email).
+
+---
+
+## 📝 Catatan & Pertanyaan Terbuka
+
+*(Tulis di sini hal yang perlu keputusan manusia. Hapus setelah terjawab.)*
+
+- Belum ada.
