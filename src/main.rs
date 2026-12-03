@@ -9,10 +9,9 @@ async fn main() {
     };
     use leptos::prelude::*;
     use leptos_axum::{LeptosRoutes, generate_route_list};
-    use sqlx::postgres::PgPoolOptions;
     use taskflow::{
         app::{App, shell},
-        server::{Config, Hub},
+        server::{Config, Hub, db},
     };
     use tower_http::trace::{DefaultMakeSpan, DefaultOnResponse, TraceLayer};
     use tracing::Level;
@@ -25,12 +24,10 @@ async fn main() {
         .from_env_lossy();
     tracing_subscriber::fmt().with_env_filter(env_filter).init();
 
-    let config = Config::from_env();
-    let pool = PgPoolOptions::new()
-        .max_connections(5)
-        .connect(&config.database_url)
+    let config = Config::from_env().expect("failed to load server configuration");
+    let pool = db::init_pool(&config.database_url)
         .await
-        .expect("failed to connect to PostgreSQL");
+        .expect("failed to initialize PostgreSQL pool and run migrations");
     let hub = Arc::new(Hub);
 
     let conf = get_configuration(None).expect("failed to load Leptos configuration");
