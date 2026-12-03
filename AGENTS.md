@@ -48,8 +48,8 @@ Prasyarat: Rust sesuai `rust-toolchain.toml` (target `wasm32-unknown-unknown`), 
 cp .env.example .env
 docker compose up -d db                 # PostgreSQL saja; app jalan di host
 
-# 2. Development (hot reload, Tailwind ikut ter-build)
-cargo leptos watch                      # http://127.0.0.1:3000
+# 2. Development (hot reload, Tailwind ikut ter-build; .env & service db wajib aktif)
+LEPTOS_TAILWIND_VERSION=v4.3.5 cargo leptos watch    # http://127.0.0.1:3000
 
 # 3. Database
 sqlx migrate add <nama_migrasi>         # buat migrasi baru (forward-only)
@@ -63,11 +63,11 @@ cargo clippy --features hydrate --target wasm32-unknown-unknown -- -D warnings
 cargo test --features ssr
 
 # 5. Build produksi / Docker
-cargo leptos build --release
+LEPTOS_TAILWIND_VERSION=v4.3.5 cargo leptos build --release
 docker compose up --build              # db + app
 ```
 
-Catatan: `cargo run` biasa **tidak** dipakai — selalu lewat `cargo leptos`.
+Catatan: `cargo run` biasa **tidak** dipakai — selalu lewat `cargo leptos` (agar `LEPTOS_OUTPUT_NAME` tertanam dan aset/WASM ter-build). Sejak T-004, server langsung membaca `DATABASE_URL` dan membuka koneksi PostgreSQL saat startup.
 
 ---
 

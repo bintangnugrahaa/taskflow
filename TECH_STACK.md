@@ -46,10 +46,10 @@ Satu package, dua target build (`ssr` untuk server, `hydrate` untuk WASM). `Carg
 | `tower-http` | 0.7.1 | `trace` |
 | `sqlx` | 0.9.1 | `default-features = false`, fitur: `runtime-tokio`, `tls-none`, `postgres`, `uuid`, `chrono`, `migrate`, `macros`, `json` **[VERIFIKASI]** |
 | `jsonwebtoken` | 12.0.0 | **`rust_crypto`** (wajib memilih provider kripto; tanpa ini tidak jalan) **[VERIFIKASI]** |
-| `argon2` | 0.6.0 | fitur default (+ `password-hash`) **[VERIFIKASI]** |
+| `argon2` | 0.6.0 | fitur default (sudah mencakup `password-hash`) **[VERIFIKASI]** |
 | `validator` | 0.21.0 | `derive` **[VERIFIKASI]** |
 | `tracing` | 0.1.44 | |
-| `tracing-subscriber` | 0.3.23 | `env-filter`, `fmt` |
+| `tracing-subscriber` | 0.3.23 | `env-filter` (`fmt` aktif via `default`) |
 | `thiserror` | 2.0.21 | Untuk `AppError` |
 | `dotenvy` | 0.15.7 | Muat `.env` saat dev |
 
@@ -151,7 +151,7 @@ LEPTOS_SITE_ADDR=127.0.0.1:3000
 - Hydrate: entry `leptos::mount::hydrate_body(App)`; server memakai fungsi `shell(options)` yang merender `<!DOCTYPE html>`, `<HydrationScripts>`, `<AutoReload>`.
 - Kode `Effect::new` **tidak berjalan di server**. Di situlah WebSocket klien dibuka.
 - Server function: `#[server(prefix = "/api", endpoint = "...", input = Json, output = Json)]` + `Result<T, ServerFnError>`. Wajib impor `leptos::server_fn::codec::Json` karena tidak diekspor oleh `leptos::prelude::*`. Konvensi proyek ada di `API.md`.
-- `leptos_axum` 0.8.10: `provide_context` untuk `PgPool`, `Arc<Hub>`, dan `Config` bekerja lewat closure `provide_ctx` yang diteruskan ke `.route("/api/{*fn_name}", post(|req| handle_server_fns_with_context(provide_ctx, req)))`, `.leptos_routes_with_context(...)`, dan `.fallback(file_and_error_handler_with_context(provide_ctx, shell))` (terbukti di T-004; rute statis server fn yang didaftarkan `leptos_routes_with_context` tidak bentrok dengan `/api/{*fn_name}` di Axum 0.8). Di dalam server fn: baca cookie lewat `leptos_axum::extract::<CookieJar>()` (`axum_extra::extract::cookie::CookieJar`) dan tulis `Set-Cookie` lewat `expect_context::<ResponseOptions>().append_header(SET_COOKIE, ...)`. (Catatan: saat memakai `get_configuration(None)`, jalankan lewat `cargo-leptos` atau binary yang dibangun oleh `cargo-leptos` agar `LEPTOS_OUTPUT_NAME` tertanam.)
+- `leptos_axum` 0.8.10: `provide_context` untuk `PgPool`, `Arc<Hub>`, dan `Config` bekerja lewat closure `provide_ctx` yang diteruskan ke `.route("/api/{*fn_name}", post(|req| handle_server_fns_with_context(provide_ctx, req)))`, `.leptos_routes_with_context(...)`, dan `.fallback(file_and_error_handler_with_context(provide_ctx, shell))` (terbukti di T-004; rute statis server fn yang didaftarkan `leptos_routes_with_context` tidak bentrok dengan `/api/{*fn_name}` di Axum 0.8). Di dalam server fn: baca cookie lewat `leptos_axum::extract::<CookieJar>()` (`axum_extra::extract::cookie::CookieJar`) dan tulis `Set-Cookie` lewat `expect_context::<ResponseOptions>().append_header(axum::http::header::SET_COOKIE, ...)`. Di klien, match `ServerFnError::ServerError(msg)` alih-alih `.to_string()` karena `Display` menambah prefix `"error running server function: "`. Saat memakai `get_configuration(None)`, jalankan lewat `cargo-leptos` atau binary hasil `cargo-leptos` agar `LEPTOS_OUTPUT_NAME` tertanam; di runtime fungsi ini juga membaca `LEPTOS_ENV` (default `DEV`), `LEPTOS_SITE_ROOT` (default `target/site`), dan `LEPTOS_SITE_ADDR`.
 
 ### Axum 0.8 (bukan 0.7)
 - ❌ Path `/:id` dan `/*rest` → ✅ `/{id}` dan `/{*rest}`
@@ -198,8 +198,8 @@ File `.github/workflows/ci.yml`, trigger `push` dan `pull_request`:
 
 ## 6. Docker
 
-- **`Dockerfile`** multi-stage: stage *builder* (`rust:1.94-bookworm`, pasang `cargo-leptos` 0.3.13 + target wasm, `SQLX_OFFLINE=true`, `cargo leptos build --release`) → stage *runtime* (`debian:bookworm-slim`, salin binary `target/release/taskflow` dan `target/site`). Jalankan sebagai user non-root.
-- **`docker-compose.yml`**: service `db` (`postgres:17-alpine`, volume, healthcheck `pg_isready`) dan `app` (build dari `Dockerfile`, `depends_on: db: condition: service_healthy`, env dari `.env`, `LEPTOS_SITE_ADDR=0.0.0.0:3000`, port `3000:3000`).
+- **`Dockerfile`** multi-stage (+ `.dockerignore`): stage *builder* (`rust:1.94-bookworm`, pasang `cargo-leptos` 0.3.13 + target wasm, `SQLX_OFFLINE=true`, `LEPTOS_TAILWIND_VERSION=v4.3.5`, `cargo leptos build --release`) → stage *runtime* (`debian:bookworm-slim`, salin binary `target/release/taskflow` dan `target/site`). Jalankan sebagai user non-root.
+- **`docker-compose.yml`**: service `db` (`postgres:17-alpine`, volume, healthcheck `pg_isready`) dan `app` (build dari `Dockerfile`, `depends_on: db: condition: service_healthy`, env dari `.env`, `LEPTOS_ENV=PROD`, `LEPTOS_SITE_ROOT=target/site`, `LEPTOS_SITE_ADDR=0.0.0.0:3000`, port `3000:3000`).
 - Migrasi dijalankan otomatis saat startup lewat `sqlx::migrate!("./migrations")`.
 
 ## 7. Aturan Perubahan Versi

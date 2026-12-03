@@ -97,7 +97,7 @@ taskflow/
 | Kamu membuat… | Taruh di | Aturan |
 |----------------|----------|--------|
 | Tipe data yang lewat jaringan (DTO) | `src/models/<resource>.rs` | Hanya `serde`. Derive `sqlx::FromRow` hanya lewat `#[cfg_attr(feature = "ssr", derive(sqlx::FromRow))]` |
-| Endpoint baru | `src/api/<resource>.rs` | `#[server]` dengan `endpoint` eksplisit; catat di `API.md` **dulu** |
+| Endpoint baru | `src/api/<resource>.rs` | `#[server(prefix = "/api", endpoint = "...", input = Json, output = Json)]` + `use leptos::server_fn::codec::Json;` (lihat `API.md`); catat di `API.md` **dulu** |
 | Query SQL | `src/server/repo/<resource>.rs` | Hanya makro `query!`/`query_as!`; fungsi menerima `&PgPool` |
 | Pengecekan hak akses | `src/server/authz.rs` | Satu tempat untuk semua aturan role |
 | Validasi input | `src/server/validation.rs` | Struct `Validate`, dipanggil dari `api/` |
@@ -144,8 +144,8 @@ Komponen (drop event)
 ### 5.2 Autentikasi
 
 1. `auth/register` atau `auth/login` → verifikasi/hash dengan Argon2 → buat JWT (`sub` = user_id, `exp` = sekarang + `JWT_TTL_HOURS`).
-2. Server menulis header `Set-Cookie: taskflow_session=<jwt>; HttpOnly; SameSite=Lax; Path=/; Max-Age=...` (+ `Secure` bila `COOKIE_SECURE=true`) lewat `leptos_axum::ResponseOptions`.
-3. Setiap server function yang butuh login memanggil `current_user()`; jika cookie hilang/tidak valid/kedaluwarsa → `AppError::Unauthenticated`.
+2. Server menulis header `Set-Cookie: taskflow_session=<jwt>; HttpOnly; SameSite=Lax; Path=/; Max-Age=...` (+ `Secure` bila `COOKIE_SECURE=true`) melalui `expect_context::<ResponseOptions>().append_header(SET_COOKIE, ...)` (memakai `leptos_axum::ResponseOptions` dan `axum::http::header::SET_COOKIE`).
+3. Setiap server function yang butuh login memanggil `current_user()`, yang membaca cookie via `leptos_axum::extract::<CookieJar>()` (`axum_extra::extract::cookie::CookieJar`); jika cookie hilang/tidak valid/kedaluwarsa → `AppError::Unauthenticated`.
 4. `auth/logout` menimpa cookie dengan `Max-Age=0`.
 5. UI: `state/auth.rs` memuat `auth/me`; halaman terproteksi mengarahkan ke `/login` bila hasilnya `None`.
 
@@ -181,7 +181,7 @@ Kolom `position` bertipe `DOUBLE PRECISION`. Klien menghitung posisi baru: rata-
 3. Baca `Config` dari env (`expect` hanya di sini)
 4. Buat `PgPool`, jalankan `sqlx::migrate!("./migrations")`
 5. Buat `Arc<Hub>`
-6. Bangun `Router` Axum: route server function `/api/{*fn_name}` (varian dengan konteks), `GET /ws`, `GET /healthz`, route Leptos + file statis (`leptos_routes_with_context`), `TraceLayer`
+6. Bangun `Router` Axum: `GET /healthz`, `GET /ws`, `POST /api/{*fn_name}` (`leptos_axum::handle_server_fns_with_context`), route Leptos (`.leptos_routes_with_context(...)`), dan `.fallback(leptos_axum::file_and_error_handler_with_context(...))`, lalu `.layer(TraceLayer::...)` (ketiga handler Leptos/Axum tersebut wajib memakai varian `*_with_context` agar konteks tersedia)
 7. `axum::serve` dengan graceful shutdown (`tokio::signal`)
 
 Konteks yang di-`provide_context` ke server function dan SSR: `PgPool`, `Arc<Hub>`, `Config`.
@@ -189,8 +189,8 @@ Konteks yang di-`provide_context` ke server function dan SSR: `PgPool`, `Arc<Hub
 ## 7. Penanganan Error
 
 - Server: satu enum `AppError` (`thiserror`) → `Unauthenticated`, `Forbidden`, `NotFound`, `Validation(String)`, `Conflict(String)`, `Internal(String)`.
-- Konversi ke `ServerFnError` dengan pesan berformat `"KODE: pesan"` (kode: `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND`, `VALIDATION`, `CONFLICT`, `INTERNAL`). Detail error internal hanya di log, **jangan** dikirim ke klien.
-- Klien: helper di `components/toast.rs` mengurai prefix kode dan menampilkan pesan Indonesia yang ramah.
+- Konversi ke `ServerFnError::ServerError("KODE: pesan")` (kode: `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND`, `VALIDATION`, `CONFLICT`, `INTERNAL`), yang di wire HTTP membalas status `500` `ServerError|KODE: pesan` (lihat `API.md` §1). Detail error internal hanya di log, **jangan** dikirim ke klien.
+- Klien: helper di `components/toast.rs` mem-match varian `ServerFnError::ServerError(msg)` (jangan pakai `.to_string()` mentah karena `Display` pada `server_fn` menambahkan prefix `"error running server function: "`), lalu mengurai prefix `KODE:` dan menampilkan pesan Indonesia yang ramah.
 - Resource tidak ditemukan **dan** pengguna bukan anggota sama-sama dibalas `NOT_FOUND` (tidak membocorkan keberadaan board).
 
 ## 8. Keamanan Singkat
