@@ -150,8 +150,8 @@ LEPTOS_SITE_ADDR=127.0.0.1:3000
 - Parameter route: `use_params_map()` / `#[derive(Params)]` + `use_params::<T>()`.
 - Hydrate: entry `leptos::mount::hydrate_body(App)`; server memakai fungsi `shell(options)` yang merender `<!DOCTYPE html>`, `<HydrationScripts>`, `<AutoReload>`.
 - Kode `Effect::new` **tidak berjalan di server**. Di situlah WebSocket klien dibuka.
-- Server function: `#[server]` + `Result<T, ServerFnError>`. Konvensi proyek ada di `API.md`.
-- `leptos_axum` butuh `provide_context` untuk `PgPool`, `Hub`, `Config`, dan handler server function harus memakai varian `*_with_context` agar konteks itu tersedia. **[VERIFIKASI]** di tugas T-004.
+- Server function: `#[server(prefix = "/api", endpoint = "...", input = Json, output = Json)]` + `Result<T, ServerFnError>`. Wajib impor `leptos::server_fn::codec::Json` karena tidak diekspor oleh `leptos::prelude::*`. Konvensi proyek ada di `API.md`.
+- `leptos_axum` 0.8.10: `provide_context` untuk `PgPool`, `Arc<Hub>`, dan `Config` bekerja lewat closure `provide_ctx` yang diteruskan ke `.route("/api/{*fn_name}", post(|req| handle_server_fns_with_context(provide_ctx, req)))`, `.leptos_routes_with_context(...)`, dan `.fallback(file_and_error_handler_with_context(provide_ctx, shell))` (terbukti di T-004; rute statis server fn yang didaftarkan `leptos_routes_with_context` tidak bentrok dengan `/api/{*fn_name}` di Axum 0.8). Di dalam server fn: baca cookie lewat `leptos_axum::extract::<CookieJar>()` (`axum_extra::extract::cookie::CookieJar`) dan tulis `Set-Cookie` lewat `expect_context::<ResponseOptions>().append_header(SET_COOKIE, ...)`. (Catatan: saat memakai `get_configuration(None)`, jalankan lewat `cargo-leptos` atau binary yang dibangun oleh `cargo-leptos` agar `LEPTOS_OUTPUT_NAME` tertanam.)
 
 ### Axum 0.8 (bukan 0.7)
 - ❌ Path `/:id` dan `/*rest` → ✅ `/{id}` dan `/{*rest}`

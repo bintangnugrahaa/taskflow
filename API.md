@@ -9,17 +9,22 @@ TaskFlow memakai **server function Leptos** sebagai API (tanpa REST terpisah). T
 Cara mendeklarasikan (wajib seragam):
 
 ```rust
+use leptos::{prelude::*, server_fn::codec::Json};
+
 #[server(prefix = "/api", endpoint = "boards/create", input = Json, output = Json)]
 pub async fn create_board(name: String, description: Option<String>) -> Result<BoardSummary, ServerFnError> {
     // body hanya berjalan di server
 }
 ```
 
-- **Metode:** `POST` untuk semua endpoint (termasuk yang sifatnya membaca).
-- **Request body:** objek JSON dengan **nama argumen fungsi** sebagai kunci. Fungsi tanpa argumen mengirim `{}`.
-- **Respon sukses:** JSON dari tipe `Ok(T)`. `Result<(), _>` mengembalikan `null`.
+> Catatan Leptos 0.8.23 (`server_fn` 0.8.13): atribut `prefix`, `endpoint`, `input = Json`, `output = Json` valid, **tetapi** `Json` tidak diekspor oleh `leptos::prelude::*`. Wajib impor `leptos::server_fn::codec::Json` (tanpa impor ini kompilasi gagal dengan `E0425: cannot find type Json in this scope`).
+
+- **Metode:** `POST` untuk semua endpoint (termasuk yang sifatnya membaca). Request `GET` ke endpoint server function `Json` dibalas `405 Method Not Allowed` (`allow: POST`).
+- **URL:** `<prefix>/<endpoint>` persis (mis. `prefix = "/api"`, `endpoint = "ping"` → `/api/ping`, tanpa hash maupun module path).
+- **Request body:** objek JSON dengan **nama argumen fungsi** sebagai kunci (mis. `{"name":"TaskFlow"}`; field hilang menghasilkan `500` dengan body `Deserialization|missing field ...`). *(Fungsi tanpa argumen `{}` **[VERIFIKASI]** pada tugas endpoint tanpa argumen pertama.)*
+- **Respon sukses:** HTTP `200 OK` (`content-type: application/json`) berisi JSON mentah dari tipe `Ok(T)` (mis. `"pong TaskFlow"`). *(`Result<(), _>` → `null` **[VERIFIKASI]** pada tugas endpoint `()` pertama.)*
 - **Auth:** cookie `taskflow_session` (JWT). Endpoint bertanda 🔓 tidak butuh login; selain itu butuh login.
-- **Error:** `ServerFnError` dengan pesan `"KODE: pesan"`.
+- **Error:** `ServerFnError` dengan pesan `"KODE: pesan"`. Di wire HTTP, `ServerFnError::new("VALIDATION: contoh")` membalas **HTTP `500 Internal Server Error`**, header `serverfnerror: /api/<endpoint>`, `content-type: text/plain`, dan body `ServerError|VALIDATION: contoh` (dideserialisasi di klien menjadi `ServerFnError::ServerError("VALIDATION: contoh")`). Header yang sudah ditulis lewat `ResponseOptions` tetap terkirim bersama respon error.
 
 | Kode | Arti | Contoh pemicu |
 |------|------|----------------|
@@ -30,7 +35,7 @@ pub async fn create_board(name: String, description: Option<String>) -> Result<B
 | `CONFLICT` | Bentrok keadaan | Email sudah terdaftar |
 | `INTERNAL` | Kesalahan server (detail hanya di log) | |
 
-> **[VERIFIKASI] di tugas T-004:** atribut `#[server(...)]` (terutama `prefix`, `endpoint`, `input = Json`, `output = Json`), format body, dan status HTTP error di Leptos 0.8.23 harus diuji lewat spike, lalu bagian ini disesuaikan dengan kenyataan. Jangan menebak.
+> **Terverifikasi di T-004 (2026-12-03):** atribut `#[server(prefix = "/api", endpoint = "...", input = Json, output = Json)]` (dengan impor `Json`), URL final `/api/ping`, `POST` + JSON body argumen, respon `200` JSON mentah, error wire format `500` + `ServerError|...`, serta baca cookie via `leptos_axum::extract::<CookieJar>()` dan tulis `Set-Cookie` via `ResponseOptions::append_header`.
 
 Semua ID adalah UUID (string). Semua waktu adalah ISO-8601 UTC (`"2026-12-03T08:15:30Z"`). Role: `"owner" | "member" | "viewer"`.
 
