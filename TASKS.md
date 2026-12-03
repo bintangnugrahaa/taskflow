@@ -24,7 +24,6 @@ Format: `- [ ] T-XXX Judul — Selesai bila: …`
 ## 📋 To Do
 
 ### Fase 0 — Fondasi Project
-- [ ] **T-005** Setup `tracing` + `tracing-subscriber` + `TraceLayer`, route `GET /healthz`, graceful shutdown — Selesai bila: log request muncul dan `/healthz` membalas `200`.
 - [ ] **T-006** CI GitHub Actions (`fmt`, `clippy` ssr + wasm, `sqlx prepare --check`, `test`, `leptos build --release`) — Selesai bila: CI hijau di PR pertama.
 
 ### Fase 1 — Database & Autentikasi
@@ -74,6 +73,7 @@ Format: `- [ ] T-XXX Judul — Selesai bila: …`
 - [x] **T-002** Integrasi Tailwind 4 lewat `cargo-leptos`: `style/tailwind.css` (token `@theme`, `@source`, font Inter self-host) sesuai `DESIGN.md` — Selesai bila: class `bg-primary-600` dan `bg-slate-100` terlihat di browser. → 2026-12-03, dibuat `style/tailwind.css` sesuai `DESIGN.md` §2, font `public/fonts/InterVariable.woff2` self-host (Inter v4.1), diaktifkan `tailwind-input-file` di `Cargo.toml`, ditambahkan `<Stylesheet id="leptos" href="/pkg/taskflow.css" />` dan demo `bg-slate-100`/`bg-primary-600`/badge `Owner` di `src/app.rs` (dikompilasi dengan Tailwind `v4.3.5`).
 - [x] **T-003** `docker-compose.yml` dengan service `db` (`postgres:17-alpine`, healthcheck, volume) — Selesai bila: `docker compose up -d db` sehat dan `sqlx` bisa tersambung via `DATABASE_URL`. → 2026-12-03, dibuat `docker-compose.yml` (hanya service `db`: `postgres:17-alpine`, user/password/db `taskflow`, port `5432`, volume bernama `pgdata`, healthcheck `pg_isready -U taskflow -d taskflow`), diverifikasi `DATABASE_URL` di `.env.example` cocok, `docker compose up -d --wait db` sehat, dan `psql` serta `sqlx database create` tersambung.
 - [x] **T-004** **Spike server function:** buat satu `#[server(prefix="/api", endpoint="ping", input=Json, output=Json)]`, pastikan `PgPool` dan `Hub` placeholder tersedia lewat konteks, dan uji dengan `curl` — Selesai bila: hasil nyata (URL, format body, status error, cara `provide_context`) dicatat dan bagian **[VERIFIKASI]** di `API.md` + `TECH_STACK.md` diperbarui. *Hapus fungsi `ping` setelahnya.* → 2026-12-03, spike `/api/ping` diverifikasi dengan `curl.exe` + PostgreSQL nyata (perlu impor `leptos::server_fn::codec::Json`, `ServerFnError` mengembalikan HTTP 500 `ServerError|<pesan>`, baca/tulis cookie via `CookieJar` + `ResponseOptions`); `ping` dihapus dan wiring konteks `PgPool`/`Arc<Hub>`/`Config` dipertahankan di `src/main.rs` + `src/server/mod.rs`, serta `API.md` §1 dan `TECH_STACK.md` §4 diperbarui.
+- [x] **T-005** Setup `tracing` + `tracing-subscriber` + `TraceLayer`, route `GET /healthz`, graceful shutdown — Selesai bila: log request muncul dan `/healthz` membalas `200`. → 2026-12-03, diinisialisasi `tracing_subscriber` dengan `EnvFilter` dari `RUST_LOG` (fallback `info`), dipasang `TraceLayer` (`DefaultMakeSpan` + `DefaultOnResponse` level `INFO`), ditambahkan route `GET /healthz` (`200 "ok"`), serta graceful shutdown (`ctrl_c` + `SIGTERM` di Unix) di `src/main.rs`.
 
 ---
 

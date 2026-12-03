@@ -3,7 +3,10 @@
 async fn main() {
     use std::sync::Arc;
 
-    use axum::{Router, routing::post};
+    use axum::{
+        Router,
+        routing::{get, post},
+    };
     use leptos::prelude::*;
     use leptos_axum::{LeptosRoutes, generate_route_list};
     use sqlx::postgres::PgPoolOptions;
@@ -11,8 +14,16 @@ async fn main() {
         app::{App, shell},
         server::{Config, Hub},
     };
+    use tower_http::trace::{DefaultMakeSpan, DefaultOnResponse, TraceLayer};
+    use tracing::Level;
+    use tracing_subscriber::{EnvFilter, filter::LevelFilter};
 
     dotenvy::dotenv().ok();
+
+    let env_filter = EnvFilter::builder()
+        .with_default_directive(LevelFilter::INFO.into())
+        .from_env_lossy();
+    tracing_subscriber::fmt().with_env_filter(env_filter).init();
 
     let config = Config::from_env();
     let pool = PgPoolOptions::new()
@@ -39,6 +50,7 @@ async fn main() {
     };
 
     let app = Router::new()
+        .route("/healthz", get(healthz))
         .route(
             "/api/{*fn_name}",
             post({
@@ -54,14 +66,54 @@ async fn main() {
             provide_ctx,
             shell,
         ))
+        .layer(
+            TraceLayer::new_for_http()
+                .make_span_with(DefaultMakeSpan::new().level(Level::INFO))
+                .on_response(DefaultOnResponse::new().level(Level::INFO)),
+        )
         .with_state(leptos_options);
+
+    tracing::info!("listening on http://{}", addr);
 
     let listener = tokio::net::TcpListener::bind(&addr)
         .await
         .expect("failed to bind TCP listener");
     axum::serve(listener, app.into_make_service())
+        .with_graceful_shutdown(shutdown_signal())
         .await
         .expect("server exited with error");
+}
+
+#[cfg(feature = "ssr")]
+async fn healthz() -> &'static str {
+    "ok"
+}
+
+#[cfg(feature = "ssr")]
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        tokio::signal::ctrl_c()
+            .await
+            .expect("failed to install Ctrl+C handler");
+    };
+
+    #[cfg(unix)]
+    let terminate = async {
+        tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+            .expect("failed to install SIGTERM handler")
+            .recv()
+            .await;
+    };
+
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+
+    tokio::select! {
+        () = ctrl_c => {},
+        () = terminate => {},
+    }
+
+    tracing::info!("shutdown signal received, starting graceful shutdown");
 }
 
 #[cfg(not(feature = "ssr"))]
