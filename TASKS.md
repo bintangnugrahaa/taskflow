@@ -24,7 +24,6 @@ Format: `- [ ] T-XXX Judul — Selesai bila: …`
 ## 📋 To Do
 
 ### Fase 0 — Fondasi Project
-- [ ] **T-003** `docker-compose.yml` dengan service `db` (`postgres:17-alpine`, healthcheck, volume) — Selesai bila: `docker compose up -d db` sehat dan `sqlx` bisa tersambung via `DATABASE_URL`.
 - [ ] **T-004** **Spike server function:** buat satu `#[server(prefix="/api", endpoint="ping", input=Json, output=Json)]`, pastikan `PgPool` dan `Hub` placeholder tersedia lewat konteks, dan uji dengan `curl` — Selesai bila: hasil nyata (URL, format body, status error, cara `provide_context`) dicatat dan bagian **[VERIFIKASI]** di `API.md` + `TECH_STACK.md` diperbarui. *Hapus fungsi `ping` setelahnya.*
 - [ ] **T-005** Setup `tracing` + `tracing-subscriber` + `TraceLayer`, route `GET /healthz`, graceful shutdown — Selesai bila: log request muncul dan `/healthz` membalas `200`.
 - [ ] **T-006** CI GitHub Actions (`fmt`, `clippy` ssr + wasm, `sqlx prepare --check`, `test`, `leptos build --release`) — Selesai bila: CI hijau di PR pertama.
@@ -74,6 +73,7 @@ Format: `- [ ] T-XXX Judul — Selesai bila: …`
 - [x] **T-000** Menyusun dokumen panduan (`AGENTS.md`, `PRD.md`, `TECH_STACK.md`, `TASKS.md`, `ARCHITECTURE.md`, `DATABASE.md`, `API.md`, `DESIGN.md`) → 2026-12-03, keputusan awal: SSR + `cargo-leptos` (bukan Trunk), role per-board (Owner/Member/Viewer), notifikasi in-app via WebSocket saja (tanpa email).
 - [x] **T-001** Scaffold project `cargo-leptos` (SSR + Axum) dengan struktur folder `ARCHITECTURE.md`, `Cargo.toml` mengikuti `TECH_STACK.md`, `rust-toolchain.toml`, `rustfmt.toml`, `.gitignore`, `.env.example` → 2026-12-03, dibuat scaffold `Cargo.toml`/`Cargo.lock`, toolchain `1.94.0`, `src/{lib,main,app}.rs`, modul minimal (`api`, `components`, `models`, `pages`, `server`, `state`), dan halaman demo counter; `tailwind-input-file` dikomentari sementara sampai T-002 (dicatat di `TECH_STACK.md`).
 - [x] **T-002** Integrasi Tailwind 4 lewat `cargo-leptos`: `style/tailwind.css` (token `@theme`, `@source`, font Inter self-host) sesuai `DESIGN.md` — Selesai bila: class `bg-primary-600` dan `bg-slate-100` terlihat di browser. → 2026-12-03, dibuat `style/tailwind.css` sesuai `DESIGN.md` §2, font `public/fonts/InterVariable.woff2` self-host (Inter v4.1), diaktifkan `tailwind-input-file` di `Cargo.toml`, ditambahkan `<Stylesheet id="leptos" href="/pkg/taskflow.css" />` dan demo `bg-slate-100`/`bg-primary-600`/badge `Owner` di `src/app.rs` (dikompilasi dengan Tailwind `v4.3.5`).
+- [x] **T-003** `docker-compose.yml` dengan service `db` (`postgres:17-alpine`, healthcheck, volume) — Selesai bila: `docker compose up -d db` sehat dan `sqlx` bisa tersambung via `DATABASE_URL`. → 2026-12-03, dibuat `docker-compose.yml` (hanya service `db`: `postgres:17-alpine`, user/password/db `taskflow`, port `5432`, volume bernama `pgdata`, healthcheck `pg_isready -U taskflow -d taskflow`), diverifikasi `DATABASE_URL` di `.env.example` cocok, `docker compose up -d --wait db` sehat, dan `psql` serta `sqlx database create` tersambung.
 
 ---
 
