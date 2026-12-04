@@ -54,10 +54,17 @@ jobs:
         run: cargo fmt --all -- --check
 
       - name: Run clippy (SSR)
+        env:
+          SQLX_OFFLINE: "true"
         run: cargo clippy --features ssr -- -D warnings
 
       - name: Run clippy (WASM)
         run: cargo clippy --features hydrate --target wasm32-unknown-unknown -- -D warnings
+
+      - name: Run database migrations
+        env:
+          DATABASE_URL: postgres://taskflow:taskflow@localhost:5432/taskflow
+        run: sqlx migrate run
 
       - name: Check SQLx offline cache
         env:

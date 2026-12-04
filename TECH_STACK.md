@@ -197,9 +197,9 @@ File `.github/workflows/ci.yml`, trigger `push` dan `pull_request`:
 1. Checkout; pasang Rust dari `rust-toolchain.toml` (+ target wasm); cache cargo.
 2. Service `postgres:17` untuk test.
 3. `cargo fmt --all -- --check`
-4. `cargo clippy --features ssr -- -D warnings`
+4. `cargo clippy --features ssr -- -D warnings` (dengan `SQLX_OFFLINE=true`)
 5. `cargo clippy --features hydrate --target wasm32-unknown-unknown -- -D warnings`
-6. `cargo sqlx prepare --check -- --features ssr` (pastikan `.sqlx/` mutakhir)
+6. `sqlx migrate run` lalu `cargo sqlx prepare --check -- --features ssr` terhadap `DATABASE_URL` service postgres (pastikan `.sqlx/` mutakhir)
 7. `cargo test --features ssr` dengan `SQLX_OFFLINE=true` dan `DATABASE_URL` ke service postgres
 8. `cargo leptos build --release`
 
