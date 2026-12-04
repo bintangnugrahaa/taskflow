@@ -1,6 +1,6 @@
 # TASKS.md — Progress Kamu & AI
 
-> Satu-satunya tempat melacak pekerjaan. Terakhir diperbarui: 2026-12-03.
+> Satu-satunya tempat melacak pekerjaan. Terakhir diperbarui: 2026-12-04.
 
 ## Aturan
 
@@ -27,7 +27,7 @@ Format: `- [ ] T-XXX Judul — Selesai bila: …`
 *(kosong)*
 
 ### Fase 1 — Database & Autentikasi
-- [ ] **T-016** Halaman `/login`, `/register`, state auth, proteksi route, navbar dengan tombol Keluar — Selesai bila: alur daftar → masuk → keluar berjalan di browser dan `/boards` tanpa login diarahkan ke `/login`.
+*(kosong)*
 
 ### Fase 2 — Board & Anggota
 - [ ] **T-020** `authz.rs` (`require_role`, urutan hak owner > member > viewer) + unit test matriks role — Selesai bila: semua kombinasi role × aksi di `PRD.md` teruji.
@@ -75,6 +75,7 @@ Format: `- [ ] T-XXX Judul — Selesai bila: …`
 - [x] **T-013** `server/password.rs` (Argon2 via `spawn_blocking`) — Selesai bila: test hash → verify benar/salah lulus. *(baca docs.rs argon2 0.6 dulu)* → 2026-12-03, dibuat `src/server/password.rs` (`hash_password`, `verify_password` → `Result<bool, AppError>`) memakai `Argon2::default()` (`argon2` 0.6.0 + `password-hash` 0.6.1 + `phc::PasswordHash` via `tokio::task::spawn_blocking`, tanpa `rand`/`SaltString`), diekspor di `src/server/mod.rs`, + 4 unit test, dan tanda `[VERIFIKASI]` `argon2` di `TECH_STACK.md` ditutup.
 - [x] **T-014** `server/auth.rs` (JWT HS256 + cookie + `current_user()`) — Selesai bila: test buat/verifikasi/kedaluwarsa lulus. *(baca docs.rs jsonwebtoken 12 dulu)* → 2026-12-03, dibuat `src/server/auth.rs` (`AuthUser`, `SESSION_COOKIE_NAME`, `create_token`, `verify_token` HS256 dengan `leeway = 0` + validasi `exp`/`sub`/`iat`, `build_session_cookie`/`clear_cookie` → `HeaderValue`, dan `current_user()` via `leptos_axum::extract::<CookieJar>()`), diekspor di `src/server/mod.rs`, + 8 unit test, dan `[VERIFIKASI]` `jsonwebtoken 12` di `TECH_STACK.md` ditutup.
 - [x] **T-015** `repo/users.rs` + server function `auth/register`, `auth/login`, `auth/logout`, `auth/me` dengan validasi (`validation.rs`) — Selesai bila: curl register → login → me → logout bekerja; email ganda → `CONFLICT`. *(Sekaligus verifikasi dan tutup dua catatan `[VERIFIKASI]` di `API.md` §1: request `{}` tanpa argumen dan respon `Result<(), _>` → `null`.)* → 2026-12-03, dibuat `UserDto` di `src/models/user.rs` (tanpa `password_hash`), `RegisterInput`/`LoginInput` (`validator 0.21`) di `src/server/validation.rs`, `src/server/repo/users.rs` (`normalize_email` `lower(trim)`, `create`, `find_by_email`, `find_by_id` via `sqlx::query_as!`), `AppError::InvalidCredentials` di `src/server/error.rs` untuk respon generik login gagal + verifikasi Argon2 terhadap dummy PHC hash saat email tidak ditemukan, 4 server function di `src/api/auth.rs` + cache `.sqlx/`, `tests/auth_flow.rs`, verifikasi `curl.exe`, serta penutupan `[VERIFIKASI]` di `API.md` dan `TECH_STACK.md`.
+- [x] **T-016** Halaman `/login`, `/register`, state auth, proteksi route, navbar dengan tombol Keluar — Selesai bila: alur daftar → masuk → keluar berjalan di browser dan `/boards` tanpa login diarahkan ke `/login`. → 2026-12-04, dibuat `AuthState` (`Resource::new_blocking` dari `api::auth::me`) di `src/state/auth.rs`, `ToastState`/`ToastContainer`/`parse_server_error` (strip `"KODE:"`) di `src/components/toast.rs`, `Navbar` (nama pengguna + tombol `Keluar`) di `src/components/navbar.rs`, halaman `/login`, `/register`, placeholder `/boards`, dan `NotFoundPage` di `src/pages/` memakai resep `DESIGN.md` §7 + validasi field Bahasa Indonesia, serta wiring proteksi `ProtectedRoute` (`SsrMode::Async`) dan redirect `/` di `src/app.rs` (terverifikasi langsung di browser pada `http://127.0.0.1:3000`).
 
 ---
 

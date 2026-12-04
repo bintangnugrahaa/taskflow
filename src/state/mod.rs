@@ -1,1 +1,3 @@
-// Populated in subsequent tasks.
+pub mod auth;
+
+pub use auth::AuthState;

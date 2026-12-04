@@ -1,8 +1,15 @@
 use leptos::prelude::*;
 use leptos_meta::{MetaTags, Stylesheet, Title, provide_meta_context};
 use leptos_router::{
-    components::{Route, Router, Routes},
+    SsrMode,
+    components::{ProtectedRoute, Redirect, Route, Router, Routes},
     path,
+};
+
+use crate::{
+    components::{ToastContainer, ToastState},
+    pages::{BoardsPage, LoginPage, NotFoundPage, RegisterPage},
+    state::AuthState,
 };
 
 pub fn shell(options: LeptosOptions) -> impl IntoView {
@@ -27,13 +34,43 @@ pub fn shell(options: LeptosOptions) -> impl IntoView {
 pub fn App() -> impl IntoView {
     provide_meta_context();
 
+    let auth = AuthState::new();
+    let toast = ToastState::new();
+    provide_context(auth);
+    provide_context(toast);
+
     view! {
         <Stylesheet id="leptos" href="/pkg/taskflow.css" />
         <Title text="TaskFlow" />
+        <ToastContainer />
         <Router>
-            <main>
-                <Routes fallback=|| "Halaman tidak ditemukan.">
-                    <Route path=path!("") view=HomePage />
+            <main class="min-h-screen">
+                <Routes fallback=NotFoundPage>
+                    <Route path=path!("/") ssr=SsrMode::Async view=HomeRedirect />
+                    <ProtectedRoute
+                        path=path!("/login")
+                        ssr=SsrMode::Async
+                        condition=move || auth.is_authenticated().map(|logged_in| !logged_in)
+                        redirect_path=|| "/boards"
+                        fallback=LoadingPage
+                        view=LoginPage
+                    />
+                    <ProtectedRoute
+                        path=path!("/register")
+                        ssr=SsrMode::Async
+                        condition=move || auth.is_authenticated().map(|logged_in| !logged_in)
+                        redirect_path=|| "/boards"
+                        fallback=LoadingPage
+                        view=RegisterPage
+                    />
+                    <ProtectedRoute
+                        path=path!("/boards")
+                        ssr=SsrMode::Async
+                        condition=move || auth.is_authenticated()
+                        redirect_path=|| "/login"
+                        fallback=LoadingPage
+                        view=BoardsPage
+                    />
                 </Routes>
             </main>
         </Router>
@@ -41,29 +78,25 @@ pub fn App() -> impl IntoView {
 }
 
 #[component]
-fn HomePage() -> impl IntoView {
-    let (count, set_count) = signal(0);
+fn HomeRedirect() -> impl IntoView {
+    let auth = expect_context::<AuthState>();
 
     view! {
-        <div class="min-h-screen bg-slate-100 px-4 py-6 md:px-6 md:py-8">
-            <div class="max-w-sm mx-auto rounded-lg bg-white p-6 shadow-xs border border-slate-200 space-y-4">
-                <div class="flex items-center justify-between gap-2">
-                    <h1 class="text-2xl font-semibold text-slate-900">"TaskFlow"</h1>
-                    <span class="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium bg-primary-100 text-primary-700">
-                        "Owner"
-                    </span>
-                </div>
-                <p class="text-sm text-slate-600">
-                    "Contoh integrasi Tailwind CSS 4 pada TaskFlow."
-                </p>
-                <button
-                    type="button"
-                    class="inline-flex items-center justify-center gap-2 rounded-md bg-primary-600 px-4 py-2 text-sm font-medium text-white hover:bg-primary-700 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-hidden disabled:opacity-50 disabled:cursor-not-allowed"
-                    on:click=move |_| *set_count.write() += 1
-                >
-                    "Klik: " {count}
-                </button>
-            </div>
+        <Transition fallback=LoadingPage>
+            {move || match auth.is_authenticated() {
+                Some(true) => view! { <Redirect path="/boards" /> }.into_any(),
+                Some(false) => view! { <Redirect path="/login" /> }.into_any(),
+                None => LoadingPage().into_any(),
+            }}
+        </Transition>
+    }
+}
+
+#[component]
+fn LoadingPage() -> impl IntoView {
+    view! {
+        <div class="px-4 py-6 md:px-6 md:py-8">
+            <p class="text-sm text-slate-500">"Memuat…"</p>
         </div>
     }
 }
