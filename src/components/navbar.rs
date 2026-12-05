@@ -1,7 +1,11 @@
 use leptos::prelude::*;
 use leptos_router::{NavigateOptions, components::A, hooks::use_navigate};
 
-use crate::{api::auth::logout, components::toast::ToastState, state::AuthState};
+use crate::{
+    api::auth::logout,
+    components::{Button, ButtonVariant, toast::ToastState},
+    state::AuthState,
+};
 
 /// Top navigation bar showing the TaskFlow brand, current user's name, and logout button.
 #[component]
@@ -62,22 +66,21 @@ pub fn Navbar() -> impl IntoView {
                         })
                     }}
                 </Suspense>
-                <button
-                    type="button"
-                    class="inline-flex items-center justify-center gap-2 rounded-md bg-white px-4 py-2 text-sm font-medium text-slate-700 border border-slate-300 hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-hidden disabled:opacity-50 disabled:cursor-not-allowed"
+                <Button
+                    variant=ButtonVariant::Secondary
                     disabled=move || logout_action.pending().get()
-                    on:click=move |_| {
+                    on_click=move |_| {
                         logout_action.dispatch(());
                     }
                 >
                     {move || {
                         if logout_action.pending().get() {
-                            "Menyimpan…"
+                            "Keluar…"
                         } else {
                             "Keluar"
                         }
                     }}
-                </button>
+                </Button>
             </div>
         </nav>
     }

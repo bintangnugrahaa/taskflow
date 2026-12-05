@@ -1,6 +1,6 @@
 # DESIGN.md — Aturan Visual UI
 
-> Tujuan: hasil UI seragam. **Hanya pakai token di dokumen ini.** Dilarang nilai arbitrer Tailwind (`w-[372px]`, `text-[#123456]`, `p-[13px]`) dan dilarang warna/font di luar daftar. Butuh token baru? Tambahkan di sini dan di `style/tailwind.css` dulu. Terakhir diperbarui: 2026-12-03.
+> Tujuan: hasil UI seragam. **Hanya pakai token di dokumen ini.** Dilarang nilai arbitrer Tailwind (`w-[372px]`, `text-[#123456]`, `p-[13px]`) dan dilarang warna/font di luar daftar. Butuh token baru? Tambahkan di sini dan di `style/tailwind.css` dulu. Terakhir diperbarui: 2026-12-05.
 
 ## 1. Prinsip
 
@@ -15,6 +15,14 @@
 ```css
 @import "tailwindcss";
 @source "../src/**/*.rs";
+
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("/fonts/InterVariable.woff2") format("woff2");
+}
 
 @theme {
   /* Font */
@@ -52,10 +60,11 @@ Font **Inter** (variable) di-host sendiri: `public/fonts/InterVariable.woff2` de
 | Teks pudar | `text-slate-500` | placeholder, waktu |
 | Garis/border | `border-slate-200` (di atas putih) / `border-slate-300` (input) | |
 | Aksi utama | `bg-primary-600` hover `bg-primary-700`, teks `text-white` | tombol utama |
+| Tautan teks | `text-primary-600` hover `text-primary-700` | tautan navigasi inline |
 | Fokus | `ring-2 ring-primary-500` | semua elemen interaktif |
 | Sukses | `bg-success-100 text-success-700` | badge Member, toast sukses |
 | Peringatan | `bg-warning-100 text-warning-600` | badge belum dibaca bila perlu |
-| Bahaya | `bg-danger-600 hover:bg-danger-700 text-white` / `text-danger-600` | hapus, error |
+| Bahaya | `bg-danger-600 hover:bg-danger-700 text-white` / `text-danger-600` / `bg-danger-100 text-danger-700` | hapus, error, banner alert form |
 
 Badge role:
 
@@ -87,8 +96,9 @@ Hanya skala Tailwind default, dan hanya nilai berikut:
 
 | Kegunaan | Nilai |
 |----------|-------|
-| Jarak kecil (ikon–teks, badge) | `gap-1`, `gap-2` |
+| Jarak kecil (ikon–teks, badge, header form) | `gap-1`, `gap-2`, `space-y-1`, `mb-1` |
 | Padding dalam card/list item | `p-3` |
+| Padding dalam input/banner alert | `px-3 py-2` |
 | Padding modal/panel | `p-6` |
 | Jarak antar elemen form | `space-y-4` |
 | Jarak antar card dalam list | `space-y-2` |
@@ -100,6 +110,8 @@ Hanya skala Tailwind default, dan hanya nilai berikut:
 | Radius badge/avatar | `rounded-full` |
 | Bayangan card | `shadow-xs` |
 | Bayangan dropdown/modal | `shadow-lg` |
+
+Utilitas tata letak standar (`min-h-screen`, `w-full`, `text-center`, `max-w-sm` / `max-w-*`, serta utilitas `flex`/`grid`) boleh dipakai sesuai kebutuhan layout tanpa nilai arbitrer (`[...]`).
 
 ## 6. Layout
 
@@ -123,7 +135,13 @@ Semua resep disalin apa adanya. Komponen Leptos di `src/components/` membungkus 
 `... rounded-md bg-danger-600 px-4 py-2 text-sm font-medium text-white hover:bg-danger-700 ...`
 
 **Tombol teks/ikon**
-`rounded-md p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-700 focus-visible:ring-2 focus-visible:ring-primary-500`
+`rounded-md p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-700 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-hidden disabled:opacity-50 disabled:cursor-not-allowed`
+
+**Tautan teks**
+`font-medium text-primary-600 hover:text-primary-700 rounded-md focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-hidden`
+
+**Banner error form**
+`rounded-md bg-danger-100 px-3 py-2 text-sm text-danger-700` (pakai `role="alert"`).
 
 **Input / textarea / select**
 `block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-500 focus:border-primary-500 focus:ring-2 focus:ring-primary-500 focus:outline-hidden`
@@ -147,10 +165,10 @@ Latar: `fixed inset-0 z-40 bg-slate-900/50 flex items-start justify-center overf
 `absolute right-0 mt-2 w-80 max-h-96 overflow-y-auto rounded-lg bg-white shadow-lg border border-slate-200 z-50`. Item: `px-4 py-3 text-sm hover:bg-slate-50`; belum dibaca: `bg-primary-50`. Badge lonceng: `absolute -top-1 -right-1 min-w-5 h-5 rounded-full bg-danger-600 px-1 text-xs font-medium text-white flex items-center justify-center`.
 
 **Toast**
-Kanan atas, `fixed top-4 right-4 z-50 rounded-lg bg-white shadow-lg border border-slate-200 px-4 py-3 text-sm`. Sukses: aksen kiri `border-l-4 border-success-600`; error: `border-l-4 border-danger-600`. Hilang otomatis 4 detik. Notifikasi real-time baru juga tampil sebagai toast.
+Wadah kanan atas: `fixed top-4 right-4 z-50 space-y-2 max-w-sm`. Item toast: `rounded-lg bg-white shadow-lg border border-slate-200 border-l-4 px-4 py-3 text-sm text-slate-900 flex items-start justify-between gap-2`, dengan aksen kiri sukses `border-l-success-600` atau error `border-l-danger-600` dan tombol tutup `✕` (`Tombol teks/ikon`). Hilang otomatis 4 detik. Notifikasi real-time baru juga tampil sebagai toast.
 
 **State kosong**
-`rounded-lg border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500` dengan satu kalimat ajakan + satu tombol utama.
+`rounded-lg border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-500` dengan satu kalimat ajakan + satu tombol utama.
 
 **Loading**
 Teks "Memuat…" `text-sm text-slate-500`, atau kerangka `animate-pulse rounded-lg bg-slate-200 h-20`. Tanpa spinner kustom.
@@ -159,9 +177,9 @@ Teks "Memuat…" `text-sm text-slate-500`, atau kerangka `animate-pulse rounded-
 
 - Elemen interaktif punya state `hover`, `focus-visible`, dan `disabled`. Jangan hapus outline fokus tanpa pengganti `ring`.
 - Aksi destruktif (hapus board/list/card/komentar, keluarkan anggota) meminta konfirmasi sederhana (`window.confirm` cukup untuk MVP; jangan membuat modal konfirmasi khusus).
-- Tombol submit dinonaktifkan dan menampilkan "Menyimpan…" selama server function berjalan.
+- Tombol submit dinonaktifkan dan menampilkan "Menyimpan…" selama server function berjalan; untuk tombol aksi non-simpan gunakan label progres yang sesuai (mis. "Keluar…" pada tombol "Keluar").
 - Kontrol yang tidak boleh dipakai role saat ini (mis. Viewer) **disembunyikan**, bukan hanya dinonaktifkan. Server tetap memeriksa izin.
-- Pesan error dari server ditampilkan lewat toast (tanpa kode `KODE:`); error validasi form tampil di bawah field.
+- Pesan error dari server ditampilkan lewat toast (tanpa kode `KODE:`); pada form autentikasi (`/login`, `/register`), error server juga boleh ditampilkan sebagai banner `role="alert"` di dalam form. Error validasi field selalu tampil di bawah field.
 - Format waktu: relatif singkat untuk notifikasi/komentar ("2 menit lalu"), tanggal penuh `3 Des 2026` untuk selebihnya.
 
 ## 9. Responsif

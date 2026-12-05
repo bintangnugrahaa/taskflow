@@ -1,6 +1,6 @@
 # ARCHITECTURE.md — Peta Struktur & Alur Data
 
-> Tujuan: AI tahu **di mana menaruh file baru** dan **bagaimana data mengalir**. Terakhir diperbarui: 2026-12-03.
+> Tujuan: AI tahu **di mana menaruh file baru** dan **bagaimana data mengalir**. Terakhir diperbarui: 2026-12-05.
 
 ## 1. Gambaran Besar
 
@@ -47,7 +47,7 @@ taskflow/
 ├── .github/workflows/ci.yml
 ├── migrations/                  # SQL forward-only: 0001_init.sql, ...
 ├── .sqlx/                       # cache query! (WAJIB di-commit)
-├── public/                      # aset statis: favicon, fonts/
+├── public/                      # aset statis: fonts/
 ├── style/tailwind.css           # entry Tailwind 4 + token @theme (lihat DESIGN.md)
 ├── tests/                       # test integrasi server (butuh DB)
 └── src/
@@ -62,15 +62,16 @@ taskflow/
     │   ├── mod.rs  auth.rs  boards.rs  members.rs
     │   ├── lists.rs  cards.rs  comments.rs  notifications.rs
     │
-    ├── components/              # komponen UI reusable (tanpa pemanggilan server fn langsung bila bisa)
-    │   ├── navbar.rs  button.rs  modal.rs  toast.rs  role_badge.rs
+    ├── components/              # komponen UI reusable (tanpa server fn, kecuali shell global)
+    │   ├── mod.rs  navbar.rs  button.rs  modal.rs  toast.rs  role_badge.rs
     │   ├── board_column.rs  card_item.rs  card_modal.rs
     │   ├── comment_list.rs  members_modal.rs  notification_bell.rs
     │
     ├── pages/                   # komponen level route
-    │   ├── login.rs  register.rs  boards.rs  board.rs  not_found.rs
+    │   ├── mod.rs  login.rs  register.rs  boards.rs  board.rs  not_found.rs
     │
     ├── state/                   # konteks sisi klien
+    │   ├── mod.rs
     │   ├── auth.rs              # user saat ini (Resource dari api::auth::me)
     │   └── notifications.rs     # klien WebSocket + daftar notifikasi (hanya hydrate)
     │
@@ -85,9 +86,10 @@ taskflow/
         ├── validation.rs        # struct validator::Validate
         ├── notify.rs            # simpan notifikasi + dorong ke Hub
         ├── repo/                # SEMUA SQL ada di sini
-        │   ├── users.rs  boards.rs  members.rs  lists.rs
+        │   ├── mod.rs  users.rs  boards.rs  members.rs  lists.rs
         │   ├── cards.rs  comments.rs  notifications.rs
         └── ws/
+            ├── mod.rs
             ├── hub.rs           # registry koneksi per user_id
             └── handler.rs       # handler GET /ws (axum::extract::ws)
 ```
@@ -104,6 +106,7 @@ taskflow/
 | Kirim notifikasi | `src/server/notify.rs` | Jangan memanggil `Hub` langsung dari `api/` |
 | Komponen UI dipakai ≥ 2 tempat | `src/components/` | Satu komponen utama per file |
 | Komponen UI khusus satu halaman | di file halamannya (`src/pages/`) sampai dipakai ≥ 2 tempat | |
+| Helper non-komponen antar-halaman | `src/pages/mod.rs` | Mis. `auth_input_class`, `validate_email_field` untuk halaman auth |
 | Halaman/route baru | `src/pages/` + daftarkan di `app.rs` | Tambahkan ke tabel route di `PRD.md` |
 | Perubahan skema | `migrations/NNNN_nama.sql` + `DATABASE.md` | Jangan edit migrasi lama |
 | Token warna/font | `style/tailwind.css` + `DESIGN.md` | |
@@ -121,7 +124,9 @@ repo  → models (tipe) + sqlx
 
 - `models/` tidak boleh meng-import apa pun dari `api/`, `components/`, `server/`.
 - `components/` dan `pages/` **tidak pernah** meng-import `server/`.
-- `repo/` tidak boleh memanggil `authz`, `notify`, atau `Hub`. Ia hanya SQL.
+- `components/` idealnya hanya menerima props/callback; pengecualian diizinkan untuk komponen shell global (mis. `Navbar` untuk `api::auth::logout` dan `NotificationBell` untuk `api::notifications::*`) agar logika global tidak diduplikasi di tiap halaman.
+- `repo/` tidak boleh memanggil `authz`, `notify`, atau `Hub`. Ia hanya SQL dan helper murni terkait datanya.
+- Di dalam `server/`, `validation` boleh memanggil helper murni seperti `repo::users::normalize_email` agar normalisasi tetap satu sumber.
 - `authz` tidak boleh menulis data.
 - Logika bisnis (siapa boleh apa, siapa dinotifikasi) ada di `api/` + `authz` + `notify`, bukan di komponen UI.
 
@@ -143,7 +148,7 @@ Komponen (drop event)
 
 ### 5.2 Autentikasi
 
-1. `auth/register` atau `auth/login` → verifikasi/hash dengan Argon2 → buat JWT (`sub` = user_id, `exp` = sekarang + `JWT_TTL_HOURS`).
+1. `auth/register` atau `auth/login` → verifikasi/hash dengan Argon2 → buat JWT (`sub` = user_id, `iat` = waktu terbit, `exp` = sekarang + `JWT_TTL_HOURS`).
 2. Server menulis header `Set-Cookie: taskflow_session=<jwt>; HttpOnly; SameSite=Lax; Path=/; Max-Age=...` (+ `Secure` bila `COOKIE_SECURE=true`) melalui `expect_context::<ResponseOptions>().append_header(SET_COOKIE, ...)` (memakai `leptos_axum::ResponseOptions` dan `axum::http::header::SET_COOKIE`).
 3. Setiap server function yang butuh login memanggil `current_user()`, yang membaca cookie via `leptos_axum::extract::<CookieJar>()` (`axum_extra::extract::cookie::CookieJar`); jika cookie hilang/tidak valid/kedaluwarsa → `AppError::Unauthenticated`.
 4. `auth/logout` menimpa cookie dengan `Max-Age=0`.

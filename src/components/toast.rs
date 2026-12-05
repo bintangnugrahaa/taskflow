@@ -1,5 +1,7 @@
 use leptos::prelude::*;
 
+use crate::components::{Button, ButtonVariant};
+
 /// Visual style for a toast notification.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ToastKind {
@@ -154,14 +156,13 @@ pub fn ToastContainer() -> impl IntoView {
                             )
                         >
                             <span>{item.text}</span>
-                            <button
-                                type="button"
-                                aria-label="Tutup notifikasi"
-                                class="rounded-md p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-700 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-hidden"
-                                on:click=move |_| toast.dismiss(item_id)
+                            <Button
+                                variant=ButtonVariant::Icon
+                                aria_label="Tutup notifikasi"
+                                on_click=move |_| toast.dismiss(item_id)
                             >
                                 "✕"
-                            </button>
+                            </Button>
                         </div>
                     }
                 }
