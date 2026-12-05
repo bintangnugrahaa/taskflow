@@ -1,9 +1,11 @@
+use std::fmt;
+
 use validator::{Validate, ValidationErrors};
 
 use crate::server::{AppError, repo::users::normalize_email};
 
 /// Validated input for `POST /api/auth/register`.
-#[derive(Debug, Clone, PartialEq, Eq, Validate)]
+#[derive(Clone, PartialEq, Eq, Validate)]
 pub struct RegisterInput {
     #[validate(length(min = 1, max = 50, message = "Nama harus 1–50 karakter"))]
     pub name: String,
@@ -14,6 +16,16 @@ pub struct RegisterInput {
     pub email: String,
     #[validate(length(min = 8, max = 128, message = "Password harus 8–128 karakter"))]
     pub password: String,
+}
+
+impl fmt::Debug for RegisterInput {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RegisterInput")
+            .field("name", &self.name)
+            .field("email", &self.email)
+            .field("password", &"[REDACTED]")
+            .finish()
+    }
 }
 
 impl RegisterInput {
@@ -28,7 +40,7 @@ impl RegisterInput {
 }
 
 /// Validated input for `POST /api/auth/login`.
-#[derive(Debug, Clone, PartialEq, Eq, Validate)]
+#[derive(Clone, PartialEq, Eq, Validate)]
 pub struct LoginInput {
     #[validate(
         email(message = "Format email tidak valid"),
@@ -41,6 +53,15 @@ pub struct LoginInput {
         message = "Password wajib diisi (maksimal 128 karakter)"
     ))]
     pub password: String,
+}
+
+impl fmt::Debug for LoginInput {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LoginInput")
+            .field("email", &self.email)
+            .field("password", &"[REDACTED]")
+            .finish()
+    }
 }
 
 impl LoginInput {
@@ -209,5 +230,24 @@ mod tests {
             validate_input(&too_long_pass),
             Err(AppError::Validation(_))
         ));
+    }
+
+    #[test]
+    fn debug_redacts_passwords_on_auth_inputs() {
+        let reg_secret = "super-secret-register-pw";
+        let reg = RegisterInput::new(
+            "Ani".to_string(),
+            "ani@example.com".to_string(),
+            reg_secret.to_string(),
+        );
+        let reg_dbg = format!("{reg:?}");
+        assert!(!reg_dbg.contains(reg_secret));
+        assert!(reg_dbg.contains("[REDACTED]"));
+
+        let login_secret = "super-secret-login-pw";
+        let login = LoginInput::new("ani@example.com".to_string(), login_secret.to_string());
+        let login_dbg = format!("{login:?}");
+        assert!(!login_dbg.contains(login_secret));
+        assert!(login_dbg.contains("[REDACTED]"));
     }
 }

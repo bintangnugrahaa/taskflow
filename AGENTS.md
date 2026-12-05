@@ -76,7 +76,7 @@ Catatan: `cargo run` biasa **tidak** dipakai — selalu lewat `cargo leptos` (ag
 - **Bahasa:** kode, nama variabel, komentar, commit dalam **Inggris**. Teks UI yang tampil ke pengguna dalam **Bahasa Indonesia**.
 - **Error:** di server pakai `AppError` (`src/server/error.rs`). Dilarang `unwrap()` / `expect()` di jalur request. `expect()` hanya boleh saat startup (config, koneksi DB).
 - **Log:** pakai `tracing` (`info!`, `warn!`, `error!`). Dilarang `println!` / `dbg!` di kode yang di-commit. Jangan pernah log password, JWT, atau isi cookie.
-- **SQL:** hanya makro `sqlx::query!` / `query_as!` dengan parameter terikat (`$1`). Dilarang menyusun SQL dengan `format!`.
+- **SQL:** di kode aplikasi (`src/server/repo/`) hanya memakai makro `sqlx::query!` / `query_as!` dengan parameter terikat (`$1`) (di `tests/` boleh memakai `sqlx::query` / `query_scalar` berparameter demi kompatibilitas `SQLX_OFFLINE=true`). Dilarang menyusun SQL dengan `format!`.
 - **Kode server-only** (sqlx, argon2, jsonwebtoken, axum) harus di dalam `#[cfg(feature = "ssr")]` atau modul `src/server/`. Kalau tidak, build WASM akan gagal.
 - **Penamaan:** `snake_case` fungsi/file, `PascalCase` tipe/komponen Leptos. Satu komponen utama per file.
 - **Otorisasi:** setiap server function yang menyentuh data board **wajib** memanggil `authz::require_role(...)` sebelum query data.

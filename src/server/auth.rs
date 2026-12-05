@@ -48,7 +48,7 @@ pub fn create_token(user_id: Uuid, config: &Config) -> Result<String, AppError> 
         .map_err(|err| AppError::Internal(format!("failed to encode JWT: {err}")))
 }
 
-/// Verifies an HS256 JWT signature, required claims (`exp`, `sub`, `iat`), and expiration.
+/// Verifies an HS256 JWT signature, required claims (`exp` and `sub` via `Validation`; `iat` via `Claims` deserialization), and expiration.
 pub fn verify_token(token: &str, config: &Config) -> Result<Uuid, AppError> {
     if token.is_empty() {
         return Err(AppError::Unauthenticated);
@@ -215,7 +215,7 @@ mod tests {
     }
 
     #[test]
-    fn rejects_wrong_algorithm_or_missing_exp_claim() {
+    fn rejects_wrong_algorithm_or_missing_required_claims() {
         let cfg = test_config();
         let user_id = Uuid::from_u128(123);
         let key = EncodingKey::from_secret(cfg.jwt_secret.as_bytes()).unwrap();
@@ -239,6 +239,16 @@ mod tests {
         let no_exp_token = encode(&Header::new(Algorithm::HS256), &no_exp_claims, &key).unwrap();
         assert_eq!(
             verify_token(&no_exp_token, &cfg),
+            Err(AppError::Unauthenticated)
+        );
+
+        let no_iat_claims = serde_json::json!({
+            "sub": user_id,
+            "exp": now + 3600,
+        });
+        let no_iat_token = encode(&Header::new(Algorithm::HS256), &no_iat_claims, &key).unwrap();
+        assert_eq!(
+            verify_token(&no_iat_token, &cfg),
             Err(AppError::Unauthenticated)
         );
     }

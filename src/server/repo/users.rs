@@ -1,15 +1,28 @@
+use std::fmt;
+
 use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::{models::UserDto, server::AppError};
 
 /// Internal user row including `password_hash` for authentication verification only.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct UserAuthRecord {
     pub id: Uuid,
     pub name: String,
     pub email: String,
     pub password_hash: String,
+}
+
+impl fmt::Debug for UserAuthRecord {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("UserAuthRecord")
+            .field("id", &self.id)
+            .field("name", &self.name)
+            .field("email", &self.email)
+            .field("password_hash", &"[REDACTED]")
+            .finish()
+    }
 }
 
 impl From<UserAuthRecord> for UserDto {
@@ -88,7 +101,9 @@ pub async fn find_by_id(pool: &PgPool, id: Uuid) -> Result<Option<UserDto>, AppE
 
 #[cfg(test)]
 mod tests {
-    use super::normalize_email;
+    use uuid::Uuid;
+
+    use super::{UserAuthRecord, normalize_email};
 
     #[test]
     fn normalizes_email_with_trim_and_lowercase() {
@@ -96,5 +111,20 @@ mod tests {
             normalize_email("  Ani.Wijaya@Example.COM \n\t"),
             "ani.wijaya@example.com"
         );
+    }
+
+    #[test]
+    fn debug_redacts_password_hash_on_user_auth_record() {
+        let hash = "$argon2id$v=19$m=19456,t=2,p=1$salt$digest";
+        let record = UserAuthRecord {
+            id: Uuid::nil(),
+            name: "Ani".to_string(),
+            email: "ani@example.com".to_string(),
+            password_hash: hash.to_string(),
+        };
+
+        let formatted = format!("{record:?}");
+        assert!(!formatted.contains(hash));
+        assert!(formatted.contains("[REDACTED]"));
     }
 }

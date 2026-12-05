@@ -6,6 +6,7 @@ use axum::http::{
     request::Parts,
 };
 use axum_extra::extract::cookie::{Cookie, SameSite};
+use jsonwebtoken::{Algorithm, EncodingKey, Header, encode, get_current_timestamp};
 use leptos::{
     prelude::{ServerFnError, provide_context},
     reactive::{computed::ScopedFuture, owner::Owner},
@@ -297,6 +298,83 @@ async fn auth_flow_register_login_me_logout_and_errors(pool: PgPool) -> sqlx::Re
     assert_eq!(parsed_clear.name(), "taskflow_session");
     assert_eq!(parsed_clear.value(), "");
     assert_eq!(parsed_clear.max_age().map(|d| d.whole_seconds()), Some(0));
+
+    Ok(())
+}
+
+#[sqlx::test]
+async fn auth_flow_rejects_invalid_login_input_expired_cookie_and_missing_user(
+    pool: PgPool,
+) -> sqlx::Result<()> {
+    let cfg = test_config();
+
+    // 1. Invalid email format or empty password on login returns VALIDATION without setting cookie.
+    let too_long_password = "p".repeat(129);
+    for (bad_email, bad_password) in [
+        ("bukan-email", "Password123!"),
+        ("ani@example.com", ""),
+        ("ani@example.com", too_long_password.as_str()),
+    ] {
+        let (res, cookie) = run_with_server_ctx(pool.clone(), cfg.clone(), None, || {
+            login(bad_email.to_string(), bad_password.to_string())
+        })
+        .await;
+        assert!(
+            matches!(
+                res,
+                Err(ServerFnError::ServerError(ref msg)) if msg.starts_with("VALIDATION: ")
+            ),
+            "expected VALIDATION error for ({bad_email:?}, len={}), got {res:?}",
+            bad_password.chars().count()
+        );
+        assert!(cookie.is_none());
+    }
+
+    // 2. Expired JWT signed with the server secret fails `logout` and returns Ok(None) for `me`.
+    let now = get_current_timestamp();
+    let expired_claims = serde_json::json!({
+        "sub": Uuid::from_u128(0x1234_5678_90ab_cdef_1234_5678_90ab_cdef),
+        "iat": now.saturating_sub(3600),
+        "exp": now.saturating_sub(60),
+    });
+    let key = EncodingKey::from_secret(cfg.jwt_secret.as_bytes()).unwrap();
+    let expired_token = encode(&Header::new(Algorithm::HS256), &expired_claims, &key).unwrap();
+    let expired_cookie = format!("taskflow_session={expired_token}");
+
+    let (expired_me, _) = run_with_server_ctx(
+        pool.clone(),
+        cfg.clone(),
+        Some(expired_cookie.clone()),
+        || me(),
+    )
+    .await;
+    assert_eq!(
+        expired_me.expect("expired cookie me must return Ok(None)"),
+        None
+    );
+
+    let (expired_logout, expired_logout_cookie) =
+        run_with_server_ctx(pool.clone(), cfg.clone(), Some(expired_cookie), || logout()).await;
+    assert!(
+        matches!(
+            expired_logout,
+            Err(ServerFnError::ServerError(ref msg)) if msg.starts_with("UNAUTHENTICATED: ")
+        ),
+        "expired cookie logout must fail with UNAUTHENTICATED: {expired_logout:?}"
+    );
+    assert!(expired_logout_cookie.is_none());
+
+    // 3. Valid JWT whose user row does not exist in PostgreSQL returns Ok(None) from `me`.
+    let ghost_user_id = Uuid::from_u128(0xface_b00c_1111_2222_3333_4444_5555_6666);
+    let ghost_token = taskflow::server::auth::create_token(ghost_user_id, &cfg)
+        .expect("token creation should succeed");
+    let ghost_cookie = format!("taskflow_session={ghost_token}");
+
+    let (ghost_me, _) = run_with_server_ctx(pool, cfg, Some(ghost_cookie), || me()).await;
+    assert_eq!(
+        ghost_me.expect("missing user me must return Ok(None)"),
+        None
+    );
 
     Ok(())
 }

@@ -91,7 +91,7 @@ Teks notifikasi dibentuk di UI (Bahasa Indonesia), contoh: `"{actor} menambahkan
 | Endpoint | Request | Respon | Catatan |
 |----------|---------|--------|---------|
 | 🔓 `POST /api/auth/register` | `{ "name", "email", "password" }` | `UserDto` | Set cookie sesi. `CONFLICT` bila email sudah ada |
-| 🔓 `POST /api/auth/login` | `{ "email", "password" }` | `UserDto` | Set cookie sesi. Gagal → `UNAUTHENTICATED: Email atau password salah` (selalu generik) |
+| 🔓 `POST /api/auth/login` | `{ "email", "password" }` | `UserDto` | Set cookie sesi. Input format/panjang invalid → `VALIDATION`; email tidak ditemukan atau password salah → `UNAUTHENTICATED: Email atau password salah` (selalu generik) |
 | `POST /api/auth/logout` | `{}` | `null` | Hapus cookie |
 | 🔓 `POST /api/auth/me` | `{}` | `UserDto` atau `null` | `null` bila belum login (bukan error) |
 

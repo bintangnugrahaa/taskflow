@@ -168,7 +168,7 @@ LEPTOS_SITE_ADDR=127.0.0.1:3000
 ### jsonwebtoken 12
 - **Terverifikasi di T-014 (2026-12-03):** dengan fitur `rust_crypto` aktif (tanpa `aws_lc_rs`), `CryptoProvider::from_crate_features()` otomatis memilih `rust_crypto::DEFAULT_PROVIDER`.
 - `EncodingKey::from_secret(&[u8])` dan `DecodingKey::from_secret(&[u8])` mengembalikan `Result` (menolak secret kosong).
-- Klaim minimal: `sub`, `iat`, `exp`; algoritma: `HS256` saja (`Header::new(Algorithm::HS256)` + `Validation::new(Algorithm::HS256)`). `Validation` default memakai `leeway: 60` detik, sehingga `validation.leeway = 0` dan `validation.set_required_spec_claims(&["exp", "sub"])` memastikan token kedaluwarsa langsung ditolak; timestamp memakai `jsonwebtoken::get_current_timestamp()`.
+- Klaim minimal: `sub`, `iat`, `exp`; algoritma: `HS256` saja (`Header::new(Algorithm::HS256)` + `Validation::new(Algorithm::HS256)`). `Validation` default memakai `leeway: 60` detik, sehingga `validation.leeway = 0` dan `validation.set_required_spec_claims(&["exp", "sub"])` memastikan token kedaluwarsa langsung ditolak (klaim `iat` tetap diwajibkan lewat field non-opsional pada struct `Claims`, karena `jsonwebtoken` 12 tidak memproses `"iat"` di `required_spec_claims`); timestamp memakai `jsonwebtoken::get_current_timestamp()`.
 
 ### argon2 0.6
 - **Terverifikasi di T-013 (2026-12-03):** fitur default `argon2` 0.6.0 (`alloc`, `getrandom`, `password-hash`) memakai `password-hash` 0.6.1 + `phc` 0.6.1 + `getrandom` 0.4, sehingga **tidak** butuh crate `rand`, `OsRng`, maupun `SaltString` seperti tutorial 0.5.
@@ -187,7 +187,7 @@ LEPTOS_SITE_ADDR=127.0.0.1:3000
 - Penamaan utilitas berubah: `shadow-sm` → `shadow-xs`, `shadow` → `shadow-sm`, `rounded` → `rounded-sm`, `outline-none` → `outline-hidden`, `bg-gradient-*` → `bg-linear-*`.
 
 ### tracing
-- Inisialisasi sekali di `main.rs`: `tracing_subscriber::fmt().with_env_filter(EnvFilter::from_default_env()).init();`
+- Inisialisasi sekali di `main.rs`: `EnvFilter::builder().with_default_directive(LevelFilter::INFO.into()).from_env_lossy()` diteruskan ke `tracing_subscriber::fmt().with_env_filter(env_filter).init();`.
 - Gunakan `tower_http::trace::TraceLayer` untuk log request.
 
 ## 5. CI (GitHub Actions)

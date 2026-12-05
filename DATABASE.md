@@ -11,7 +11,7 @@
 - Email selalu disimpan **huruf kecil**; aplikasi menormalisasi sebelum menyimpan.
 - Hapus = hapus permanen (tanpa soft delete). Relasi memakai `ON DELETE CASCADE` kecuali dinyatakan lain.
 - Migrasi **forward-only** di `migrations/`. Jangan edit migrasi yang sudah ter-commit.
-- Query hanya `sqlx::query!` / `query_as!`. Setelah mengubah query: `cargo sqlx prepare -- --features ssr`.
+- Query aplikasi (`src/server/repo/`) hanya memakai makro `sqlx::query!` / `query_as!`. Setelah mengubah query: `cargo sqlx prepare -- --features ssr`. (Test di `tests/` boleh memakai `sqlx::query` / `query_scalar` berparameter agar tetap kompatibel dengan `SQLX_OFFLINE=true`.)
 
 ## 2. Diagram Relasi
 

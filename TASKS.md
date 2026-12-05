@@ -1,6 +1,6 @@
 # TASKS.md — Progress Kamu & AI
 
-> Satu-satunya tempat melacak pekerjaan. Terakhir diperbarui: 2026-12-04.
+> Satu-satunya tempat melacak pekerjaan. Terakhir diperbarui: 2026-12-05.
 
 ## Aturan
 
@@ -27,7 +27,7 @@ Format: `- [ ] T-XXX Judul — Selesai bila: …`
 *(kosong)*
 
 ### Fase 1 — Database & Autentikasi
-*(kosong)*
+- [ ] **T-018** Sinkronisasi dokumen `DESIGN.md` & `ARCHITECTURE.md` terhadap implementasi Fase 1 (banner alert form auth, resep Toast, utilitas spacing/tautan, daftar `mod.rs`, `Navbar` → `api::auth::logout`, helper `pages/mod.rs`, `validation` → `repo`, serta keputusan `button.rs`/`favicon`) — Selesai bila: tidak ada kontradiksi antara `DESIGN.md`/`ARCHITECTURE.md` dan kode Fase 1.
 
 ### Fase 2 — Board & Anggota
 - [ ] **T-020** `authz.rs` (`require_role`, urutan hak owner > member > viewer) + unit test matriks role — Selesai bila: semua kombinasi role × aksi di `PRD.md` teruji.
@@ -76,6 +76,7 @@ Format: `- [ ] T-XXX Judul — Selesai bila: …`
 - [x] **T-014** `server/auth.rs` (JWT HS256 + cookie + `current_user()`) — Selesai bila: test buat/verifikasi/kedaluwarsa lulus. *(baca docs.rs jsonwebtoken 12 dulu)* → 2026-12-03, dibuat `src/server/auth.rs` (`AuthUser`, `SESSION_COOKIE_NAME`, `create_token`, `verify_token` HS256 dengan `leeway = 0` + validasi `exp`/`sub`/`iat`, `build_session_cookie`/`clear_cookie` → `HeaderValue`, dan `current_user()` via `leptos_axum::extract::<CookieJar>()`), diekspor di `src/server/mod.rs`, + 8 unit test, dan `[VERIFIKASI]` `jsonwebtoken 12` di `TECH_STACK.md` ditutup.
 - [x] **T-015** `repo/users.rs` + server function `auth/register`, `auth/login`, `auth/logout`, `auth/me` dengan validasi (`validation.rs`) — Selesai bila: curl register → login → me → logout bekerja; email ganda → `CONFLICT`. *(Sekaligus verifikasi dan tutup dua catatan `[VERIFIKASI]` di `API.md` §1: request `{}` tanpa argumen dan respon `Result<(), _>` → `null`.)* → 2026-12-03, dibuat `UserDto` di `src/models/user.rs` (tanpa `password_hash`), `RegisterInput`/`LoginInput` (`validator 0.21`) di `src/server/validation.rs`, `src/server/repo/users.rs` (`normalize_email` `lower(trim)`, `create`, `find_by_email`, `find_by_id` via `sqlx::query_as!`), `AppError::InvalidCredentials` di `src/server/error.rs` untuk respon generik login gagal + verifikasi Argon2 terhadap dummy PHC hash saat email tidak ditemukan, 4 server function di `src/api/auth.rs` + cache `.sqlx/`, `tests/auth_flow.rs`, verifikasi `curl.exe`, serta penutupan `[VERIFIKASI]` di `API.md` dan `TECH_STACK.md`.
 - [x] **T-016** Halaman `/login`, `/register`, state auth, proteksi route, navbar dengan tombol Keluar — Selesai bila: alur daftar → masuk → keluar berjalan di browser dan `/boards` tanpa login diarahkan ke `/login`. → 2026-12-04, dibuat `AuthState` (`Resource::new_blocking` dari `api::auth::me`) di `src/state/auth.rs`, `ToastState`/`ToastContainer`/`parse_server_error` (strip `"KODE:"`) di `src/components/toast.rs`, `Navbar` (nama pengguna + tombol `Keluar`) di `src/components/navbar.rs`, halaman `/login`, `/register`, placeholder `/boards`, dan `NotFoundPage` di `src/pages/` memakai resep `DESIGN.md` §7 + validasi field Bahasa Indonesia, serta wiring proteksi `ProtectedRoute` (`SsrMode::Async`) dan redirect `/` di `src/app.rs` (terverifikasi langsung di browser pada `http://127.0.0.1:3000`).
+- [x] **T-017** Perbaikan hasil review Fase 1 (kontrak login `API.md`/`ARCHITECTURE.md`, test negatif `auth_flow.rs`, klaim `iat` JWT, redaksi `Debug`, cakupan SQL test, sinkronisasi `TECH_STACK.md`) — Selesai bila: semua ketidaksesuaian review Fase 1 selaras, test negatif baru lulus, serta `fmt`, `clippy` (ssr + wasm), dan `test --features ssr` hijau. → 2026-12-05, diselaraskan kontrak validasi login (`API.md`, `ARCHITECTURE.md`), cakupan SQL makro (`DATABASE.md`, `AGENTS.md`), dan `EnvFilter`/catatan `iat` `jsonwebtoken 12` (`TECH_STACK.md`); ditambah redaksi `Debug` (`RegisterInput`, `LoginInput`, `UserAuthRecord`), unit test token tanpa `iat` (`server/auth.rs`), serta test integrasi kasus negatif di `tests/auth_flow.rs`; `T-018` dicatat ke To Do.
 
 ---
 

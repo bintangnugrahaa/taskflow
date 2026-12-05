@@ -198,7 +198,7 @@ Konteks yang di-`provide_context` ke server function dan SSR: `PgPool`, `Arc<Hub
 - Cookie `HttpOnly` + `SameSite=Lax` (mencegah CSRF lintas-situs untuk POST). Tidak ada token di `localStorage`.
 - Handshake `/ws` menolak `Origin` yang tidak cocok dengan host.
 - Semua SQL berparameter. Semua input divalidasi di server (validasi klien hanya UX).
-- Pesan error login selalu generik: "Email atau password salah".
+- Kegagalan kredensial login (email tidak ditemukan atau password salah) selalu membalas pesan generik: "Email atau password salah" (setelah validasi format input).
 - `JWT_SECRET` minimal 32 karakter; server menolak start jika lebih pendek.
 
 ## 9. Testing
