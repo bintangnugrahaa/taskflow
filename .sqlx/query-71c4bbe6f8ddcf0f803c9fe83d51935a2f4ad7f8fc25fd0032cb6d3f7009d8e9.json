@@ -1,0 +1,86 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        WITH updated AS (\n            UPDATE boards\n            SET name = $2, description = $3, updated_at = now()\n            WHERE id = $1\n            RETURNING id, name, description, created_at\n        )\n        SELECT\n            u.id,\n            u.name,\n            u.description,\n            bm.role AS my_role,\n            (SELECT count(*) FROM board_members WHERE board_id = u.id) AS \"member_count!\",\n            u.created_at\n        FROM updated u\n        JOIN board_members bm ON bm.board_id = u.id AND bm.user_id = $4\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "boards",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "boards",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "description",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "boards",
+            "name": "description"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "my_role",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "board_members",
+            "name": "role"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "member_count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "boards",
+            "name": "created_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      null,
+      false
+    ]
+  },
+  "hash": "71c4bbe6f8ddcf0f803c9fe83d51935a2f4ad7f8fc25fd0032cb6d3f7009d8e9"
+}

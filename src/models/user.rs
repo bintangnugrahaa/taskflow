@@ -9,3 +9,11 @@ pub struct UserDto {
     pub name: String,
     pub email: String,
 }
+
+/// Compact user reference without email for cards, comments, and notifications.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ssr", derive(sqlx::FromRow))]
+pub struct UserRef {
+    pub id: Uuid,
+    pub name: String,
+}

@@ -74,6 +74,27 @@ impl LoginInput {
     }
 }
 
+/// Validated input for `POST /api/boards/create` and `POST /api/boards/update`.
+#[derive(Debug, Clone, PartialEq, Eq, Validate)]
+pub struct BoardInput {
+    #[validate(length(min = 1, max = 60, message = "Nama board harus 1–60 karakter"))]
+    pub name: String,
+    #[validate(length(max = 500, message = "Deskripsi board maksimal 500 karakter"))]
+    pub description: Option<String>,
+}
+
+impl BoardInput {
+    /// Trims `name` and normalizes blank `description` to `None` before validation.
+    pub fn new(name: String, description: Option<String>) -> Self {
+        Self {
+            name: name.trim().to_string(),
+            description: description
+                .map(|d| d.trim().to_string())
+                .filter(|d| !d.is_empty()),
+        }
+    }
+}
+
 /// Runs `validator::Validate` and converts failures into `AppError::Validation`.
 pub fn validate_input<T: Validate>(input: &T) -> Result<(), AppError> {
     input.validate().map_err(validation_errors_to_app_error)
@@ -249,5 +270,40 @@ mod tests {
         let login_dbg = format!("{login:?}");
         assert!(!login_dbg.contains(login_secret));
         assert!(login_dbg.contains("[REDACTED]"));
+    }
+
+    #[test]
+    fn board_input_normalizes_and_validates_boundaries() {
+        let with_desc = BoardInput::new(
+            "  Proyek TaskFlow  ".to_string(),
+            Some("  Deskripsi papan  ".to_string()),
+        );
+        assert_eq!(with_desc.name, "Proyek TaskFlow");
+        assert_eq!(with_desc.description.as_deref(), Some("Deskripsi papan"));
+        assert_eq!(validate_input(&with_desc), Ok(()));
+
+        let blank_desc = BoardInput::new("Papan".to_string(), Some("   \n\t  ".to_string()));
+        assert_eq!(blank_desc.description, None);
+        assert_eq!(validate_input(&blank_desc), Ok(()));
+
+        let max_valid = BoardInput::new("b".repeat(60), Some("é".repeat(500)));
+        assert_eq!(validate_input(&max_valid), Ok(()));
+    }
+
+    #[test]
+    fn board_input_rejects_invalid_name_and_description() {
+        for bad_name in [String::new(), "   ".to_string(), "b".repeat(61)] {
+            let input = BoardInput::new(bad_name, None);
+            assert!(matches!(
+                validate_input(&input),
+                Err(AppError::Validation(_))
+            ));
+        }
+
+        let too_long_desc = BoardInput::new("Board".to_string(), Some("d".repeat(501)));
+        assert!(matches!(
+            validate_input(&too_long_desc),
+            Err(AppError::Validation(_))
+        ));
     }
 }

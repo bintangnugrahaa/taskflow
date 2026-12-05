@@ -7,7 +7,6 @@ mod ssr {
     use axum::http::header::SET_COOKIE;
     use leptos::prelude::use_context;
     use leptos_axum::ResponseOptions;
-    use sqlx::PgPool;
     use uuid::Uuid;
 
     use crate::server::{AppError, Config, auth};
@@ -15,11 +14,6 @@ mod ssr {
     // Valid Argon2id v19 PHC hash (m=19456, t=2, p=1) so login performs equivalent
     // verification work when an email is not registered, mitigating timing side channels.
     pub const DUMMY_PASSWORD_HASH: &str = "$argon2id$v=19$m=19456,t=2,p=1$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
-
-    pub fn pool_from_ctx() -> Result<PgPool, AppError> {
-        use_context::<PgPool>()
-            .ok_or_else(|| AppError::Internal("missing database pool in context".to_string()))
-    }
 
     pub fn config_from_ctx() -> Result<Config, AppError> {
         use_context::<Config>()
@@ -72,7 +66,7 @@ pub async fn register(
     let input = RegisterInput::new(name, email, password);
     validate_input(&input)?;
 
-    let pool = ssr::pool_from_ctx()?;
+    let pool = super::pool_from_ctx()?;
     let config = ssr::config_from_ctx()?;
     let response = ssr::response_from_ctx()?;
 
@@ -94,7 +88,7 @@ pub async fn login(email: String, password: String) -> Result<UserDto, ServerFnE
     let input = LoginInput::new(email, password);
     validate_input(&input)?;
 
-    let pool = ssr::pool_from_ctx()?;
+    let pool = super::pool_from_ctx()?;
     let config = ssr::config_from_ctx()?;
     let response = ssr::response_from_ctx()?;
 
@@ -139,7 +133,7 @@ pub async fn me() -> Result<Option<UserDto>, ServerFnError> {
         Err(err) => return Err(err.into()),
     };
 
-    let pool = ssr::pool_from_ctx()?;
+    let pool = super::pool_from_ctx()?;
     let user = repo::users::find_by_id(&pool, user_id).await?;
     Ok(user)
 }
