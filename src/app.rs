@@ -8,7 +8,7 @@ use leptos_router::{
 
 use crate::{
     components::{ToastContainer, ToastState},
-    pages::{BoardsPage, LoginPage, NotFoundPage, RegisterPage},
+    pages::{BoardPage, BoardsPage, LoginPage, NotFoundPage, RegisterPage},
     state::AuthState,
 };
 
@@ -70,6 +70,14 @@ pub fn App() -> impl IntoView {
                         redirect_path=|| "/login"
                         fallback=LoadingPage
                         view=BoardsPage
+                    />
+                    <ProtectedRoute
+                        path=path!("/boards/:id")
+                        ssr=SsrMode::Async
+                        condition=move || auth.is_authenticated()
+                        redirect_path=|| "/login"
+                        fallback=LoadingPage
+                        view=BoardPage
                     />
                 </Routes>
             </main>

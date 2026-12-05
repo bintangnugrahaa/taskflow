@@ -1,19 +1,25 @@
+pub mod board;
 pub mod boards;
 pub mod login;
 pub mod not_found;
 pub mod register;
 
+pub use board::BoardPage;
 pub use boards::BoardsPage;
 pub use login::LoginPage;
 pub use not_found::NotFoundPage;
 pub use register::RegisterPage;
 
-pub(crate) fn auth_input_class(has_error: bool) -> &'static str {
+pub(crate) fn input_class(has_error: bool) -> &'static str {
     if has_error {
         "block w-full rounded-md border border-danger-600 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-500 focus:border-primary-500 focus:ring-2 focus:ring-primary-500 focus:outline-hidden"
     } else {
         "block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-500 focus:border-primary-500 focus:ring-2 focus:ring-primary-500 focus:outline-hidden"
     }
+}
+
+pub(crate) fn auth_input_class(has_error: bool) -> &'static str {
+    input_class(has_error)
 }
 
 pub(crate) fn validate_email_field(raw: &str) -> Option<String> {
