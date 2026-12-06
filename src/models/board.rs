@@ -35,6 +35,16 @@ pub struct BoardInfo {
     pub description: Option<String>,
 }
 
+/// Ordered list column returned by `POST /api/lists/*`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ssr", derive(sqlx::FromRow))]
+pub struct ListDto {
+    pub id: Uuid,
+    pub board_id: Uuid,
+    pub name: String,
+    pub position: f64,
+}
+
 /// Ordered list column with its ordered cards inside [`BoardDetail`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BoardList {

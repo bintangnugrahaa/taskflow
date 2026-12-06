@@ -1,5 +1,6 @@
 pub mod auth;
 pub mod boards;
+pub mod lists;
 pub mod members;
 
 #[cfg(feature = "ssr")]

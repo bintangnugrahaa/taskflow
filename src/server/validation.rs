@@ -121,6 +121,33 @@ impl AddMemberInput {
     }
 }
 
+/// Validated list name input for `POST /api/lists/create` and `POST /api/lists/rename`.
+#[derive(Debug, Clone, PartialEq, Eq, Validate)]
+pub struct ListNameInput {
+    #[validate(length(min = 1, max = 50, message = "Nama list harus 1–50 karakter"))]
+    pub name: String,
+}
+
+impl ListNameInput {
+    /// Trims `name` before validation.
+    pub fn new(name: String) -> Self {
+        Self {
+            name: name.trim().to_string(),
+        }
+    }
+}
+
+/// Ensures a list or card position is a finite number (rejecting `NaN` and `±Infinity`).
+pub fn validate_position(position: f64) -> Result<f64, AppError> {
+    if position.is_finite() {
+        Ok(position)
+    } else {
+        Err(AppError::Validation(
+            "Posisi harus berupa angka hingga".to_string(),
+        ))
+    }
+}
+
 /// Parses a member role permitted on board membership endpoints (`"member"` or `"viewer"`).
 pub fn parse_grantable_member_role(raw: &str) -> Result<Role, AppError> {
     Role::parse(raw)
@@ -363,6 +390,50 @@ mod tests {
             ));
             assert!(matches!(
                 parse_grantable_member_role(bad_role),
+                Err(AppError::Validation(_))
+            ));
+        }
+    }
+
+    #[test]
+    fn list_name_input_normalizes_and_validates_boundaries() {
+        let trimmed = ListNameInput::new("  To Do  ".to_string());
+        assert_eq!(trimmed.name, "To Do");
+        assert_eq!(validate_input(&trimmed), Ok(()));
+
+        let min_valid = ListNameInput::new("A".to_string());
+        assert_eq!(validate_input(&min_valid), Ok(()));
+
+        let max_valid = ListNameInput::new("é".repeat(50));
+        assert_eq!(validate_input(&max_valid), Ok(()));
+
+        for bad_name in [String::new(), "   \t\n  ".to_string(), "l".repeat(51)] {
+            let input = ListNameInput::new(bad_name);
+            assert!(matches!(
+                validate_input(&input),
+                Err(AppError::Validation(_))
+            ));
+        }
+    }
+
+    #[test]
+    fn validate_position_accepts_finite_and_rejects_non_finite() {
+        for valid in [
+            0.0,
+            -0.0,
+            1024.0,
+            -1024.0,
+            1536.5,
+            f64::MIN_POSITIVE,
+            f64::MIN,
+            f64::MAX,
+        ] {
+            assert_eq!(validate_position(valid), Ok(valid));
+        }
+
+        for invalid in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            assert!(matches!(
+                validate_position(invalid),
                 Err(AppError::Validation(_))
             ));
         }

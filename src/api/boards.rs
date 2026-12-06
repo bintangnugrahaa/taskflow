@@ -37,13 +37,16 @@ pub async fn create_board(
     Ok(board)
 }
 
-/// Fetches board metadata, current user's role, and members (lists are populated in T-030).
+/// Fetches board metadata, current user's role, members, and ordered lists (cards populated in T-031).
 #[server(prefix = "/api", endpoint = "boards/get", input = Json, output = Json)]
 pub async fn get_board(board_id: Uuid) -> Result<BoardDetail, ServerFnError> {
-    use crate::server::{
-        AppError, auth,
-        authz::{self, Role},
-        repo,
+    use crate::{
+        models::BoardList,
+        server::{
+            AppError, auth,
+            authz::{self, Role},
+            repo,
+        },
     };
 
     let user = auth::current_user().await?;
@@ -54,12 +57,22 @@ pub async fn get_board(board_id: Uuid) -> Result<BoardDetail, ServerFnError> {
         .await?
         .ok_or(AppError::NotFound)?;
     let members = repo::members::list_by_board(&pool, board_id).await?;
+    let lists = repo::lists::list_by_board(&pool, board_id)
+        .await?
+        .into_iter()
+        .map(|list| BoardList {
+            id: list.id,
+            name: list.name,
+            position: list.position,
+            cards: Vec::new(),
+        })
+        .collect();
 
     Ok(BoardDetail {
         board,
         my_role: role.as_str().to_string(),
         members,
-        lists: Vec::new(),
+        lists,
     })
 }
 

@@ -1,6 +1,6 @@
 # TASKS.md — Progress Kamu & AI
 
-> Satu-satunya tempat melacak pekerjaan. Terakhir diperbarui: 2026-12-06.
+> Satu-satunya tempat melacak pekerjaan. Terakhir diperbarui: 2026-12-07.
 
 ## Aturan
 
@@ -33,7 +33,6 @@ Format: `- [ ] T-XXX Judul — Selesai bila: …`
 *(kosong)*
 
 ### Fase 3 — List & Card
-- [ ] **T-030** `repo/lists.rs` + `api/lists.rs` + `boards/get` mengembalikan lists terurut — Selesai bila: test CRUD list + otorisasi lulus.
 - [ ] **T-031** `repo/cards.rs` + `api/cards.rs` (`create`, `get` tanpa komentar dulu, `update`, `move`, `assign` tanpa notifikasi, `delete`) — Selesai bila: test: pindah card ke list board lain ditolak; assign ke viewer ditolak.
 - [ ] **T-032** UI board: kolom list, card, tambah/rename/hapus list, tambah card — Selesai bila: sesuai `DESIGN.md`; tombol edit disembunyikan untuk Viewer.
 - [ ] **T-033** Modal card (edit judul/deskripsi, pilih assignee, hapus) — Selesai bila: perubahan tersimpan dan tampil di kolom.
@@ -79,6 +78,7 @@ Format: `- [ ] T-XXX Judul — Selesai bila: …`
 - [x] **T-022** Halaman `/boards` (daftar, buat board, state kosong) — Selesai bila: board baru muncul tanpa reload penuh. → 2026-12-05, dibuat `RoleBadge` (`src/components/role_badge.rs`) & `Modal` (`src/components/modal.rs`, tutup klik latar/`✕`/`Esc`), diimplementasikan `BoardsPage` (`src/pages/boards.rs`: `Resource` `list_boards`, `<Transition>` loading skeleton, state kosong `DESIGN.md` §7, grid kartu board + `RoleBadge` + jumlah anggota + tanggal `3 Des 2026`, modal buat board via `ServerAction::<CreateBoard>` + `boards_res.refetch()`), serta placeholder `BoardPage` (`src/pages/board.rs`) dan rute terproteksi `/boards/:id` di `src/app.rs` (verifikasi UI browser selesai 2026-12-07 di `http://127.0.0.1:3000`, termasuk alur `Edit Board` dan `MembersModal` Owner/Member pada `T-024`).
 - [x] **T-023** `api/members.rs` (`add`, `set_role`, `remove`, `leave`) termasuk aturan owner dan reset assignee — Selesai bila: test otorisasi lulus (member/viewer ditolak, owner tidak bisa dikeluarkan). → 2026-12-06, dibuat `src/api/members.rs` (`add_member`, `set_member_role`, `remove_member`, `leave_board`) dengan `// TODO(T-052): notify` di `add_member`, ditambah `AppError::UserNotFound` (`"NOT_FOUND: Pengguna tidak ditemukan"`) di `src/server/error.rs` (+ sinkronisasi `ARCHITECTURE.md` §7), `AddMemberInput`/`parse_grantable_member_role` (`member`/`viewer` saja) di `src/server/validation.rs`, repo transaksional `find_role`/`add`/`set_role`/`remove` + reset `cards.assignee_id = NULL` (`updated_at = now()`) per board di `src/server/repo/members.rs`, cache `.sqlx/`, serta 4 test integrasi di `tests/members.rs`.
 - [x] **T-024** Modal Anggota di halaman board (daftar, tambah via email, ubah role, keluarkan) + badge role — Selesai bila: owner mengelola anggota; member/viewer hanya melihat dan bisa "Keluar". → 2026-12-06, dibuat `MembersModal` (`src/components/members_modal.rs`, `max-w-lg`, tambah via email + pilih role, ubah role, `window.confirm` keluarkan & keluar board, menyembunyikan kontrol sesuai role) dan diimplementasikan `BoardPage` di `/boards/:id` (`src/pages/board.rs`: header nama + deskripsi + `RoleBadge` + tombol `Anggota`, tombol `Edit Board` modal + `Hapus Board` via `window.confirm` khusus Owner); dipindahkan `input_class`/`validate_email_field` ke `src/components/mod.rs` dan di-re-export lewat `src/pages/mod.rs` agar `components` tetap independen dari `pages`.
+- [x] **T-030** `repo/lists.rs` + `api/lists.rs` + `boards/get` mengembalikan lists terurut — Selesai bila: test CRUD list + otorisasi lulus. → 2026-12-07, dibuat `ListDto` di `src/models/board.rs`, `ListNameInput`/`validate_position` di `src/server/validation.rs`, pemetaan `lists_board_id_fkey` di `src/server/error.rs`, `src/server/repo/lists.rs` (`list_by_board` urut `position ASC, created_at ASC, id ASC`, `board_id_of`, `create`, `rename`, `move_to`, `delete`), `src/api/lists.rs` (`lists/{create,rename,move,delete}`, delete khusus owner via `require_list_action`), dan diperluas `api::boards::get_board` mengembalikan `lists` terurut (`cards` tetap kosong hingga T-031), plus cache `.sqlx/` dan 5 test integrasi di `tests/lists.rs`.
 
 ---
 
