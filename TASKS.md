@@ -1,6 +1,6 @@
 # TASKS.md — Progress Kamu & AI
 
-> Satu-satunya tempat melacak pekerjaan. Terakhir diperbarui: 2026-12-05.
+> Satu-satunya tempat melacak pekerjaan. Terakhir diperbarui: 2026-12-06.
 
 ## Aturan
 
@@ -30,7 +30,6 @@ Format: `- [ ] T-XXX Judul — Selesai bila: …`
 *(kosong)*
 
 ### Fase 2 — Board & Anggota
-- [ ] **T-023** `api/members.rs` (`add`, `set_role`, `remove`, `leave`) termasuk aturan owner dan reset assignee — Selesai bila: test otorisasi lulus (member/viewer ditolak, owner tidak bisa dikeluarkan).
 - [ ] **T-024** Modal Anggota di halaman board (daftar, tambah via email, ubah role, keluarkan) + badge role — Selesai bila: owner mengelola anggota; member/viewer hanya melihat dan bisa "Keluar".
 
 ### Fase 3 — List & Card
@@ -78,6 +77,7 @@ Format: `- [ ] T-XXX Judul — Selesai bila: …`
 - [x] **T-020** `authz.rs` (`require_role`, urutan hak owner > member > viewer) + unit test matriks role — Selesai bila: semua kombinasi role × aksi di `PRD.md` teruji. → 2026-12-05, dibuat `src/server/authz.rs` (`Role` `Viewer < Member < Owner`, `BoardAction`, fungsi murni `check_role`/`check_action`/`can_be_card_assignee`/`can_grant_member_role`/`can_manage_member`, serta `require_role`/`require_action` via `sqlx::query_scalar!`), diekspor di `src/server/mod.rs`, ditambah unit test matriks penuh `PRD.md` F3 & `API.md` §5 + test integrasi `tests/authz.rs` dan cache `.sqlx/`.
 - [x] **T-021** `repo/boards.rs` + `repo/members.rs` + `api/boards.rs` (`list`, `create` transaksional, `get` tanpa lists dulu, `update`, `delete`) — Selesai bila: test integrasi: pembuat jadi owner; non-anggota mendapat `NOT_FOUND`. → 2026-12-05, dibuat DTO board (`BoardSummary`, `BoardDetail`, `BoardInfo`, `BoardList`, `MemberDto` di `src/models/board.rs`, `CardSummary` di `src/models/card.rs`, `UserRef` di `src/models/user.rs`), `BoardInput` di `src/server/validation.rs`, `src/server/repo/boards.rs` (`list_for_user`, `create` satu transaksi dengan `board_members(role='owner')`, `find_info`, `update` dengan `updated_at = now()`, `delete`), `src/server/repo/members.rs` (`list_by_board`), dan 5 server function di `src/api/boards.rs` (`#[server(default)]` untuk `description` opsional, `authz::require_role` sebelum query data board, helper bersama `api::pool_from_ctx`), plus cache `.sqlx/` dan 5 test integrasi di `tests/boards.rs`.
 - [x] **T-022** Halaman `/boards` (daftar, buat board, state kosong) — Selesai bila: board baru muncul tanpa reload penuh. → 2026-12-05, dibuat `RoleBadge` (`src/components/role_badge.rs`) & `Modal` (`src/components/modal.rs`, tutup klik latar/`✕`/`Esc`), diimplementasikan `BoardsPage` (`src/pages/boards.rs`: `Resource` `list_boards`, `<Transition>` loading skeleton, state kosong `DESIGN.md` §7, grid kartu board + `RoleBadge` + jumlah anggota + tanggal `3 Des 2026`, modal buat board via `ServerAction::<CreateBoard>` + `boards_res.refetch()`), serta placeholder `BoardPage` (`src/pages/board.rs`) dan rute terproteksi `/boards/:id` di `src/app.rs` (verifikasi UI browser tertunda karena koneksi remote debugging Chrome belum aktif).
+- [x] **T-023** `api/members.rs` (`add`, `set_role`, `remove`, `leave`) termasuk aturan owner dan reset assignee — Selesai bila: test otorisasi lulus (member/viewer ditolak, owner tidak bisa dikeluarkan). → 2026-12-06, dibuat `src/api/members.rs` (`add_member`, `set_member_role`, `remove_member`, `leave_board`) dengan `// TODO(T-052): notify` di `add_member`, ditambah `AppError::UserNotFound` (`"NOT_FOUND: Pengguna tidak ditemukan"`) di `src/server/error.rs` (+ sinkronisasi `ARCHITECTURE.md` §7), `AddMemberInput`/`parse_grantable_member_role` (`member`/`viewer` saja) di `src/server/validation.rs`, repo transaksional `find_role`/`add`/`set_role`/`remove` + reset `cards.assignee_id = NULL` (`updated_at = now()`) per board di `src/server/repo/members.rs`, cache `.sqlx/`, serta 4 test integrasi di `tests/members.rs`.
 
 ---
 

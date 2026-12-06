@@ -1,5 +1,6 @@
 pub mod auth;
 pub mod boards;
+pub mod members;
 
 #[cfg(feature = "ssr")]
 fn pool_from_ctx() -> Result<sqlx::PgPool, crate::server::AppError> {

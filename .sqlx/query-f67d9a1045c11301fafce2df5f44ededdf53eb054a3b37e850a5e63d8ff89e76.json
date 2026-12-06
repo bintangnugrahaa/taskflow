@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE cards\n        SET assignee_id = NULL, updated_at = now()\n        WHERE board_id = $1 AND assignee_id = $2\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f67d9a1045c11301fafce2df5f44ededdf53eb054a3b37e850a5e63d8ff89e76"
+}

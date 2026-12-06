@@ -2,7 +2,11 @@ use std::fmt;
 
 use validator::{Validate, ValidationErrors};
 
-use crate::server::{AppError, repo::users::normalize_email};
+use crate::server::{
+    AppError,
+    authz::{Role, can_grant_member_role},
+    repo::users::normalize_email,
+};
 
 /// Validated input for `POST /api/auth/register`.
 #[derive(Clone, PartialEq, Eq, Validate)]
@@ -93,6 +97,35 @@ impl BoardInput {
                 .filter(|d| !d.is_empty()),
         }
     }
+}
+
+/// Validated email input for `POST /api/members/add`.
+#[derive(Debug, Clone, PartialEq, Eq, Validate)]
+pub struct AddMemberInput {
+    #[validate(
+        email(message = "Format email tidak valid"),
+        length(max = 254, message = "Email maksimal 254 karakter")
+    )]
+    pub email: String,
+}
+
+impl AddMemberInput {
+    /// Normalizes `email` (`lower(trim())`), validates format/length, and parses the grantable role.
+    pub fn parse(email: String, raw_role: &str) -> Result<(Self, Role), AppError> {
+        let input = Self {
+            email: normalize_email(&email),
+        };
+        validate_input(&input)?;
+        let role = parse_grantable_member_role(raw_role)?;
+        Ok((input, role))
+    }
+}
+
+/// Parses a member role permitted on board membership endpoints (`"member"` or `"viewer"`).
+pub fn parse_grantable_member_role(raw: &str) -> Result<Role, AppError> {
+    Role::parse(raw)
+        .filter(|role| can_grant_member_role(*role))
+        .ok_or_else(|| AppError::Validation("Role anggota harus member atau viewer".to_string()))
 }
 
 /// Runs `validator::Validate` and converts failures into `AppError::Validation`.
@@ -305,5 +338,33 @@ mod tests {
             validate_input(&too_long_desc),
             Err(AppError::Validation(_))
         ));
+    }
+
+    #[test]
+    fn add_member_input_normalizes_email_and_validates_grantable_role() {
+        let (input, role) = AddMemberInput::parse("  Budi@Example.COM  ".to_string(), "member")
+            .expect("valid member input should succeed");
+        assert_eq!(input.email, "budi@example.com");
+        assert_eq!(role, Role::Member);
+
+        let (_, viewer_role) = AddMemberInput::parse("ani@example.com".to_string(), "viewer")
+            .expect("viewer role should succeed");
+        assert_eq!(viewer_role, Role::Viewer);
+
+        assert!(matches!(
+            AddMemberInput::parse("bukan-email".to_string(), "member"),
+            Err(AppError::Validation(_))
+        ));
+
+        for bad_role in ["owner", "", "admin", "MEMBER", " viewer"] {
+            assert!(matches!(
+                AddMemberInput::parse("budi@example.com".to_string(), bad_role),
+                Err(AppError::Validation(_))
+            ));
+            assert!(matches!(
+                parse_grantable_member_role(bad_role),
+                Err(AppError::Validation(_))
+            ));
+        }
     }
 }

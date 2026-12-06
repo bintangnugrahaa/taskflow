@@ -11,6 +11,7 @@ pub enum AppError {
     InvalidCredentials,
     Forbidden,
     NotFound,
+    UserNotFound,
     Validation(String),
     Conflict(String),
     Internal(String),
@@ -25,6 +26,7 @@ impl fmt::Display for AppError {
             Self::InvalidCredentials => f.write_str("UNAUTHENTICATED: Email atau password salah"),
             Self::Forbidden => f.write_str("FORBIDDEN: Anda tidak memiliki izin untuk aksi ini"),
             Self::NotFound => f.write_str("NOT_FOUND: Data tidak ditemukan"),
+            Self::UserNotFound => f.write_str("NOT_FOUND: Pengguna tidak ditemukan"),
             Self::Validation(msg) => write!(f, "VALIDATION: {msg}"),
             Self::Conflict(msg) => write!(f, "CONFLICT: {msg}"),
             Self::Internal(detail) => {
@@ -172,6 +174,10 @@ mod tests {
                 "FORBIDDEN: Anda tidak memiliki izin untuk aksi ini",
             ),
             (AppError::NotFound, "NOT_FOUND: Data tidak ditemukan"),
+            (
+                AppError::UserNotFound,
+                "NOT_FOUND: Pengguna tidak ditemukan",
+            ),
             (
                 AppError::Validation("Judul card wajib diisi".to_string()),
                 "VALIDATION: Judul card wajib diisi",
