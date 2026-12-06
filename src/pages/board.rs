@@ -354,10 +354,7 @@ pub fn BoardPage() -> impl IntoView {
         Signal::derive(move || current_detail.get().map(|d| d.members).unwrap_or_default());
 
     view! {
-        <Title text=move || match current_detail.get() {
-            Some(d) => format!("{} — TaskFlow", d.board.name),
-            None => "Board — TaskFlow".to_string(),
-        } />
+        <Title text="Board — TaskFlow" />
         <Navbar />
         <div class="px-4 py-6 md:px-6 md:py-8 space-y-4">
             <div>
@@ -383,8 +380,10 @@ pub fn BoardPage() -> impl IntoView {
                             let name_for_edit = board_name.clone();
                             let desc_for_edit = board_description.clone().unwrap_or_default();
                             let name_for_delete = board_name.clone();
+                            let page_title = format!("{board_name} — TaskFlow");
 
                             view! {
+                                <Title text=page_title />
                                 <div class="space-y-4">
                                     <div class="flex flex-wrap items-start justify-between gap-4">
                                         <div class="space-y-1 min-w-0">

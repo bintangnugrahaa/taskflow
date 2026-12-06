@@ -79,7 +79,7 @@ Catatan: `cargo run` biasa **tidak** dipakai — selalu lewat `cargo leptos` (ag
 - **SQL:** di kode aplikasi (`src/server/repo/`) hanya memakai makro `sqlx::query!` / `query_as!` dengan parameter terikat (`$1`) (di `tests/` boleh memakai `sqlx::query` / `query_scalar` berparameter demi kompatibilitas `SQLX_OFFLINE=true`). Dilarang menyusun SQL dengan `format!`.
 - **Kode server-only** (sqlx, argon2, jsonwebtoken, axum) harus di dalam `#[cfg(feature = "ssr")]` atau modul `src/server/`. Kalau tidak, build WASM akan gagal.
 - **Penamaan:** `snake_case` fungsi/file, `PascalCase` tipe/komponen Leptos. Satu komponen utama per file.
-- **Otorisasi:** setiap server function yang menyentuh data board **wajib** memanggil `authz::require_role(...)` sebelum query data.
+- **Otorisasi:** setiap server function yang menyentuh data board **wajib** memanggil `authz::require_role(...)` atau `authz::require_action(...)` sebelum query data.
 - **Komentar:** jelaskan *mengapa*, bukan *apa*.
 
 ---

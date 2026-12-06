@@ -53,6 +53,13 @@ impl From<sqlx::Error> for AppError {
                     _ => Self::Internal(err.to_string()),
                 }
             }
+            sqlx::Error::Database(db_err) if db_err.is_foreign_key_violation() => {
+                match db_err.constraint() {
+                    Some("board_members_board_id_fkey") => Self::NotFound,
+                    Some("board_members_user_id_fkey") => Self::UserNotFound,
+                    _ => Self::Internal(err.to_string()),
+                }
+            }
             _ => Self::Internal(err.to_string()),
         }
     }
@@ -277,6 +284,23 @@ mod tests {
             AppError::from(owner_dup),
             AppError::Conflict("Board hanya dapat memiliki satu owner".to_string())
         );
+    }
+
+    #[test]
+    fn converts_board_member_foreign_key_violations_to_not_found() {
+        let missing_board_fk = sqlx::Error::Database(Box::new(FakeDatabaseError {
+            sqlstate: "23503",
+            constraint: Some("board_members_board_id_fkey"),
+            message: "violates foreign key constraint \"board_members_board_id_fkey\"",
+        }));
+        assert_eq!(AppError::from(missing_board_fk), AppError::NotFound);
+
+        let missing_user_fk = sqlx::Error::Database(Box::new(FakeDatabaseError {
+            sqlstate: "23503",
+            constraint: Some("board_members_user_id_fkey"),
+            message: "violates foreign key constraint \"board_members_user_id_fkey\"",
+        }));
+        assert_eq!(AppError::from(missing_user_fk), AppError::UserNotFound);
     }
 
     #[test]
