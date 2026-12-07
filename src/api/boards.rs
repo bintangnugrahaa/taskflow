@@ -37,11 +37,13 @@ pub async fn create_board(
     Ok(board)
 }
 
-/// Fetches board metadata, current user's role, members, and ordered lists (cards populated in T-031).
+/// Fetches board metadata, current user's role, members, and ordered lists with their ordered cards.
 #[server(prefix = "/api", endpoint = "boards/get", input = Json, output = Json)]
 pub async fn get_board(board_id: Uuid) -> Result<BoardDetail, ServerFnError> {
+    use std::collections::HashMap;
+
     use crate::{
-        models::BoardList,
+        models::{BoardList, CardSummary},
         server::{
             AppError, auth,
             authz::{self, Role},
@@ -57,6 +59,12 @@ pub async fn get_board(board_id: Uuid) -> Result<BoardDetail, ServerFnError> {
         .await?
         .ok_or(AppError::NotFound)?;
     let members = repo::members::list_by_board(&pool, board_id).await?;
+
+    let mut cards_by_list: HashMap<Uuid, Vec<CardSummary>> = HashMap::new();
+    for card in repo::cards::list_by_board(&pool, board_id).await? {
+        cards_by_list.entry(card.list_id).or_default().push(card);
+    }
+
     let lists = repo::lists::list_by_board(&pool, board_id)
         .await?
         .into_iter()
@@ -64,7 +72,7 @@ pub async fn get_board(board_id: Uuid) -> Result<BoardDetail, ServerFnError> {
             id: list.id,
             name: list.name,
             position: list.position,
-            cards: Vec::new(),
+            cards: cards_by_list.remove(&list.id).unwrap_or_default(),
         })
         .collect();
 

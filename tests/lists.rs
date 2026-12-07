@@ -682,9 +682,7 @@ async fn lists_delete_is_owner_only_and_cascades_to_cards_and_comments(
 }
 
 #[sqlx::test]
-async fn boards_get_returns_lists_ordered_by_position_asc_with_empty_cards(
-    pool: PgPool,
-) -> sqlx::Result<()> {
+async fn boards_get_returns_lists_ordered_by_position_asc(pool: PgPool) -> sqlx::Result<()> {
     let cfg = test_config();
     let owner = insert_user(&pool, "owner@example.com", "Owner").await?;
     let member = insert_user(&pool, "member@example.com", "Member").await?;
@@ -737,8 +735,7 @@ async fn boards_get_returns_lists_ordered_by_position_asc_with_empty_cards(
     .await
     .expect("review list should succeed");
 
-    // Even when a card row exists in DB, T-030 leaves BoardList.cards empty until T-031.
-    insert_card(&pool, board1.id, todo.id, "Card T-031 nanti", owner).await?;
+    let card_in_todo = insert_card(&pool, board1.id, todo.id, "Card di To Do", owner).await?;
 
     for actor in [owner, member, viewer] {
         let detail = run_with_user(pool.clone(), &cfg, Some(actor), || get_board(board1.id))
@@ -760,7 +757,15 @@ async fn boards_get_returns_lists_ordered_by_position_asc_with_empty_cards(
                 (done.id, "Done", 3072.0),
             ]
         );
-        assert!(detail.lists.iter().all(|l| l.cards.is_empty()));
+        for list in &detail.lists {
+            if list.id == todo.id {
+                assert_eq!(list.cards.len(), 1);
+                assert_eq!(list.cards[0].id, card_in_todo);
+                assert_eq!(list.cards[0].title, "Card di To Do");
+            } else {
+                assert!(list.cards.is_empty());
+            }
+        }
     }
 
     // Reordering via move_list updates the order returned by boards/get.

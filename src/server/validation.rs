@@ -137,6 +137,41 @@ impl ListNameInput {
     }
 }
 
+/// Validated title input for `POST /api/cards/create`.
+#[derive(Debug, Clone, PartialEq, Eq, Validate)]
+pub struct CardTitleInput {
+    #[validate(length(min = 1, max = 120, message = "Judul card harus 1–120 karakter"))]
+    pub title: String,
+}
+
+impl CardTitleInput {
+    /// Trims `title` before validation.
+    pub fn new(title: String) -> Self {
+        Self {
+            title: title.trim().to_string(),
+        }
+    }
+}
+
+/// Validated title and description input for `POST /api/cards/update`.
+#[derive(Debug, Clone, PartialEq, Eq, Validate)]
+pub struct CardUpdateInput {
+    #[validate(length(min = 1, max = 120, message = "Judul card harus 1–120 karakter"))]
+    pub title: String,
+    #[validate(length(max = 5000, message = "Deskripsi card maksimal 5000 karakter"))]
+    pub description: String,
+}
+
+impl CardUpdateInput {
+    /// Trims `title` and `description` before validation.
+    pub fn new(title: String, description: String) -> Self {
+        Self {
+            title: title.trim().to_string(),
+            description: description.trim().to_string(),
+        }
+    }
+}
+
 /// Ensures a list or card position is a finite number (rejecting `NaN` and `±Infinity`).
 pub fn validate_position(position: f64) -> Result<f64, AppError> {
     if position.is_finite() {
@@ -434,6 +469,48 @@ mod tests {
         for invalid in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
             assert!(matches!(
                 validate_position(invalid),
+                Err(AppError::Validation(_))
+            ));
+        }
+    }
+
+    #[test]
+    fn card_title_and_update_inputs_normalize_and_validate_boundaries() {
+        let created = CardTitleInput::new("  Implement login  ".to_string());
+        assert_eq!(created.title, "Implement login");
+        assert_eq!(validate_input(&created), Ok(()));
+
+        let min_title = CardTitleInput::new("A".to_string());
+        assert_eq!(validate_input(&min_title), Ok(()));
+
+        let max_title = CardTitleInput::new("é".repeat(120));
+        assert_eq!(validate_input(&max_title), Ok(()));
+
+        for bad_title in [String::new(), "   \t\n  ".to_string(), "c".repeat(121)] {
+            let input = CardTitleInput::new(bad_title);
+            assert!(matches!(
+                validate_input(&input),
+                Err(AppError::Validation(_))
+            ));
+        }
+
+        let updated = CardUpdateInput::new("  Judul baru  ".to_string(), "   ".to_string());
+        assert_eq!(updated.title, "Judul baru");
+        assert_eq!(updated.description, "");
+        assert_eq!(validate_input(&updated), Ok(()));
+
+        let max_desc = CardUpdateInput::new("é".repeat(120), "é".repeat(5000));
+        assert_eq!(validate_input(&max_desc), Ok(()));
+
+        for (bad_title, bad_desc) in [
+            (String::new(), "ok".to_string()),
+            ("   ".to_string(), "ok".to_string()),
+            ("t".repeat(121), "ok".to_string()),
+            ("Judul".to_string(), "d".repeat(5001)),
+        ] {
+            let input = CardUpdateInput::new(bad_title, bad_desc);
+            assert!(matches!(
+                validate_input(&input),
                 Err(AppError::Validation(_))
             ));
         }
