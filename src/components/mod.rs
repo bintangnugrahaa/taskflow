@@ -1,11 +1,15 @@
+pub mod board_column;
 pub mod button;
+pub mod card_item;
 pub mod members_modal;
 pub mod modal;
 pub mod navbar;
 pub mod role_badge;
 pub mod toast;
 
+pub use board_column::BoardColumn;
 pub use button::{Button, ButtonVariant};
+pub use card_item::CardItem;
 pub use members_modal::MembersModal;
 pub use modal::Modal;
 pub use navbar::Navbar;

@@ -1,5 +1,6 @@
 use leptos::{
-    ev::{Event, SubmitEvent},
+    ev::{Event, KeyboardEvent, SubmitEvent},
+    html,
     prelude::*,
     web_sys::HtmlTextAreaElement,
 };
@@ -15,13 +16,18 @@ use wasm_bindgen::JsCast;
 use crate::{
     api::{
         boards::{delete_board, get_board, update_board},
+        cards::create_card,
+        lists::{create_list, delete_list, rename_list},
         members::{add_member, leave_board, remove_member, set_member_role},
     },
     components::{
-        Button, ButtonVariant, MembersModal, Modal, Navbar, RoleBadge, ToastState,
-        members_modal::is_board_owner, parse_server_error, role_badge::role_badge_spec,
+        BoardColumn, Button, ButtonVariant, MembersModal, Modal, Navbar, RoleBadge, ToastState,
+        board_column::{can_edit_board_content, next_append_position, validate_list_name},
+        members_modal::is_board_owner,
+        parse_server_error,
+        role_badge::role_badge_spec,
     },
-    models::BoardDetail,
+    models::{BoardDetail, BoardList, CardSummary, ListDto},
     pages::{boards::validate_board_form, input_class},
     state::AuthState,
 };
@@ -46,6 +52,52 @@ fn textarea_target_value(ev: &Event) -> Option<String> {
     ev.target()
         .and_then(|t| t.dyn_into::<HtmlTextAreaElement>().ok())
         .map(|el| el.value())
+}
+
+fn apply_created_list(detail: &mut BoardDetail, list: ListDto) {
+    if detail.board.id != list.board_id {
+        return;
+    }
+    if !detail.lists.iter().any(|existing| existing.id == list.id) {
+        detail.lists.push(BoardList {
+            id: list.id,
+            name: list.name,
+            position: list.position,
+            cards: Vec::new(),
+        });
+        detail
+            .lists
+            .sort_by(|a, b| a.position.total_cmp(&b.position));
+    }
+}
+
+fn apply_renamed_list(detail: &mut BoardDetail, list: ListDto) {
+    if let Some(target) = detail
+        .lists
+        .iter_mut()
+        .find(|existing| existing.id == list.id)
+    {
+        target.name = list.name;
+        target.position = list.position;
+    }
+}
+
+fn apply_deleted_list(detail: &mut BoardDetail, list_id: Uuid) {
+    detail.lists.retain(|existing| existing.id != list_id);
+}
+
+fn apply_created_card(detail: &mut BoardDetail, card: CardSummary) {
+    if let Some(target_list) = detail.lists.iter_mut().find(|l| l.id == card.list_id)
+        && !target_list
+            .cards
+            .iter()
+            .any(|existing| existing.id == card.id)
+    {
+        target_list.cards.push(card);
+        target_list
+            .cards
+            .sort_by(|a, b| a.position.total_cmp(&b.position));
+    }
 }
 
 /// Authenticated `/boards/:id` page with board header, owner board management, and MembersModal.
@@ -84,21 +136,59 @@ pub fn BoardPage() -> impl IntoView {
     let add_success_count = RwSignal::new(0u64);
     let role_sync_nonce = RwSignal::new(0u64);
 
+    let adding_list = RwSignal::new(false);
+    let new_list_name = RwSignal::new(String::new());
+    let new_list_error = RwSignal::new(None::<String>);
+    let new_list_input_ref = NodeRef::<html::Input>::new();
+
+    let renaming_list_id = RwSignal::new(None::<Uuid>);
+    let deleting_list_id = RwSignal::new(None::<Uuid>);
+    let creating_card_list_id = RwSignal::new(None::<Uuid>);
+    let action_nonce = RwSignal::new(0u64);
+    let rename_success = RwSignal::new(None::<(Uuid, u64)>);
+    let card_created = RwSignal::new(None::<(Uuid, u64)>);
+
     Effect::new(move |_| {
         let _ = board_id_memo.get();
         members_modal_open.set(false);
         edit_modal_open.set(false);
         changing_role_user_id.set(None);
         removing_user_id.set(None);
+        adding_list.set(false);
+        new_list_name.set(String::new());
+        new_list_error.set(None);
+        renaming_list_id.set(None);
+        deleting_list_id.set(None);
+        creating_card_list_id.set(None);
+        rename_success.set(None);
+        card_created.set(None);
+    });
+
+    Effect::new(move |_| {
+        if adding_list.get()
+            && let Some(el) = new_list_input_ref.get()
+        {
+            let _ = el.focus();
+        }
     });
 
     Effect::new(move |_| match board_res.get() {
-        Some(Ok(Some(detail))) => current_detail.set(Some(detail)),
-        Some(Ok(None)) => current_detail.set(None),
+        Some(Ok(Some(detail))) => {
+            if !can_edit_board_content(&detail.my_role) {
+                adding_list.set(false);
+                new_list_error.set(None);
+            }
+            current_detail.set(Some(detail));
+        }
+        Some(Ok(None)) => {
+            adding_list.set(false);
+            current_detail.set(None);
+        }
         Some(Err(err)) => {
             if is_unauthenticated_error(&err) {
                 auth.set_user(None);
             }
+            adding_list.set(false);
             current_detail.set(None);
         }
         None => {}
@@ -141,6 +231,31 @@ pub fn BoardPage() -> impl IntoView {
     let leave_board_action = Action::new(|board_id: &Uuid| {
         let board_id = *board_id;
         async move { leave_board(board_id).await }
+    });
+
+    let create_list_action = Action::new(|(board_id, name, position): &(Uuid, String, f64)| {
+        let board_id = *board_id;
+        let name = name.clone();
+        let position = *position;
+        async move { create_list(board_id, name, position).await }
+    });
+
+    let rename_list_action = Action::new(|(list_id, name): &(Uuid, String)| {
+        let list_id = *list_id;
+        let name = name.clone();
+        async move { rename_list(list_id, name).await }
+    });
+
+    let delete_list_action = Action::new(|list_id: &Uuid| {
+        let list_id = *list_id;
+        async move { delete_list(list_id).await.map(|()| list_id) }
+    });
+
+    let create_card_action = Action::new(|(list_id, title, position): &(Uuid, String, f64)| {
+        let list_id = *list_id;
+        let title = title.clone();
+        let position = *position;
+        async move { create_card(list_id, title, position).await }
     });
 
     Effect::new(move |_| {
@@ -273,6 +388,115 @@ pub fn BoardPage() -> impl IntoView {
         }
     });
 
+    Effect::new(move |_| {
+        if let Some(result) = create_list_action.value().get() {
+            create_list_action.clear();
+            match result {
+                Ok(list) => {
+                    adding_list.set(false);
+                    new_list_name.set(String::new());
+                    new_list_error.set(None);
+                    let list_name = list.name.clone();
+                    board_res.try_update(|slot| {
+                        if let Some(Ok(Some(detail))) = slot {
+                            apply_created_list(detail, list);
+                        }
+                    });
+                    toast.show_success(format!("List \"{list_name}\" berhasil ditambahkan"));
+                }
+                Err(err) => {
+                    if is_unauthenticated_error(&err) {
+                        auth.set_user(None);
+                    }
+                    toast.show_server_error(&err);
+                }
+            }
+        }
+    });
+
+    Effect::new(move |_| {
+        if let Some(result) = rename_list_action.value().get() {
+            rename_list_action.clear();
+            renaming_list_id.set(None);
+            match result {
+                Ok(list) => {
+                    let list_id = list.id;
+                    board_res.try_update(|slot| {
+                        if let Some(Ok(Some(detail))) = slot {
+                            apply_renamed_list(detail, list);
+                        }
+                    });
+                    let mut nonce = 0;
+                    action_nonce.update(|n| {
+                        *n += 1;
+                        nonce = *n;
+                    });
+                    rename_success.set(Some((list_id, nonce)));
+                    toast.show_success("Nama list berhasil diperbarui");
+                }
+                Err(err) => {
+                    if is_unauthenticated_error(&err) {
+                        auth.set_user(None);
+                    }
+                    toast.show_server_error(&err);
+                }
+            }
+        }
+    });
+
+    Effect::new(move |_| {
+        if let Some(result) = delete_list_action.value().get() {
+            delete_list_action.clear();
+            deleting_list_id.set(None);
+            match result {
+                Ok(list_id) => {
+                    board_res.try_update(|slot| {
+                        if let Some(Ok(Some(detail))) = slot {
+                            apply_deleted_list(detail, list_id);
+                        }
+                    });
+                    toast.show_success("List berhasil dihapus");
+                }
+                Err(err) => {
+                    if is_unauthenticated_error(&err) {
+                        auth.set_user(None);
+                    }
+                    toast.show_server_error(&err);
+                }
+            }
+        }
+    });
+
+    Effect::new(move |_| {
+        if let Some(result) = create_card_action.value().get() {
+            create_card_action.clear();
+            creating_card_list_id.set(None);
+            match result {
+                Ok(card) => {
+                    let target_list_id = card.list_id;
+                    board_res.try_update(|slot| {
+                        if let Some(Ok(Some(detail))) = slot {
+                            apply_created_card(detail, card);
+                        }
+                    });
+                    let mut nonce = 0;
+                    action_nonce.update(|n| {
+                        *n += 1;
+                        nonce = *n;
+                    });
+                    card_created.set(Some((target_list_id, nonce)));
+                    toast.show_success("Card berhasil ditambahkan");
+                }
+                Err(err) => {
+                    if is_unauthenticated_error(&err) {
+                        auth.set_user(None);
+                    }
+                    toast.show_server_error(&err);
+                }
+            }
+        }
+    });
+
     let close_members_modal = Callback::new(move |()| {
         let busy = add_member_action.pending().get_untracked()
             || leave_board_action.pending().get_untracked()
@@ -348,10 +572,86 @@ pub fn BoardPage() -> impl IntoView {
         }
     });
 
+    let on_submit_new_list = move |ev: SubmitEvent| {
+        ev.prevent_default();
+        if create_list_action.pending().get_untracked() {
+            return;
+        }
+        let Some(bid) = board_id_memo.get_untracked() else {
+            return;
+        };
+
+        match validate_list_name(&new_list_name.get_untracked()) {
+            Ok(trimmed) => {
+                let last_pos = board_res.with_untracked(|slot| {
+                    slot.as_ref()
+                        .and_then(|res| res.as_ref().ok())
+                        .and_then(|opt| opt.as_ref())
+                        .and_then(|detail| detail.lists.last().map(|l| l.position))
+                });
+                let position = next_append_position(last_pos);
+                new_list_error.set(None);
+                create_list_action.clear();
+                create_list_action.dispatch((bid, trimmed, position));
+            }
+            Err(err) => {
+                new_list_error.set(Some(err));
+            }
+        }
+    };
+
+    let on_rename_list = Callback::new(move |(list_id, name): (Uuid, String)| {
+        if renaming_list_id.get_untracked().is_some() {
+            return;
+        }
+        renaming_list_id.set(Some(list_id));
+        rename_list_action.clear();
+        rename_list_action.dispatch((list_id, name));
+    });
+
+    let on_delete_list = Callback::new(move |list_id: Uuid| {
+        if deleting_list_id.get_untracked().is_some() {
+            return;
+        }
+        deleting_list_id.set(Some(list_id));
+        delete_list_action.clear();
+        delete_list_action.dispatch(list_id);
+    });
+
+    let on_create_card = Callback::new(move |(list_id, title, position): (Uuid, String, f64)| {
+        if creating_card_list_id.get_untracked().is_some() {
+            return;
+        }
+        creating_card_list_id.set(Some(list_id));
+        create_card_action.clear();
+        create_card_action.dispatch((list_id, title, position));
+    });
+
     let my_role_signal =
         Signal::derive(move || current_detail.get().map(|d| d.my_role).unwrap_or_default());
     let members_signal =
         Signal::derive(move || current_detail.get().map(|d| d.members).unwrap_or_default());
+
+    let ready_role = Signal::derive(move || {
+        board_res
+            .with(|slot| {
+                slot.as_ref()
+                    .and_then(|res| res.as_ref().ok())
+                    .and_then(|opt| opt.as_ref())
+                    .map(|detail| detail.my_role.clone())
+            })
+            .unwrap_or_default()
+    });
+    let ready_lists = Signal::derive(move || {
+        board_res
+            .with(|slot| {
+                slot.as_ref()
+                    .and_then(|res| res.as_ref().ok())
+                    .and_then(|opt| opt.as_ref())
+                    .map(|detail| detail.lists.clone())
+            })
+            .unwrap_or_default()
+    });
 
     view! {
         <Title text="Board — TaskFlow" />
@@ -367,139 +667,378 @@ pub fn BoardPage() -> impl IntoView {
             </div>
 
             <Transition fallback=BoardLoading>
-                {move || {
-                    board_res.get().map(|result| match result {
-                        Ok(Some(detail)) => {
-                            let board = detail.board;
-                            let board_id = board.id;
-                            let board_name = board.name;
-                            let board_description = board.description;
-                            let my_role = detail.my_role;
-                            let is_owner = is_board_owner(&my_role);
-
-                            let name_for_edit = board_name.clone();
-                            let desc_for_edit = board_description.clone().unwrap_or_default();
-                            let name_for_delete = board_name.clone();
-                            let page_title = format!("{board_name} — TaskFlow");
-
-                            view! {
-                                <Title text=page_title />
-                                <div class="space-y-4">
-                                    <div class="flex flex-wrap items-start justify-between gap-4">
-                                        <div class="space-y-1 min-w-0">
-                                            <div class="flex flex-wrap items-center gap-2">
-                                                <h1 class="text-2xl font-semibold text-slate-900 wrap-break-word">
-                                                    {board_name}
-                                                </h1>
-                                                <RoleBadge role=my_role />
-                                            </div>
-                                            {board_description.map(|desc| {
-                                                view! {
-                                                    <p class="text-sm text-slate-600 wrap-break-word">
-                                                        {desc}
-                                                    </p>
-                                                }
-                                            })}
-                                        </div>
-
-                                        <div class="flex flex-wrap items-center gap-2 shrink-0">
-                                            <Button
-                                                variant=ButtonVariant::Secondary
-                                                on_click=move |_| members_modal_open.set(true)
-                                            >
-                                                "Anggota"
-                                            </Button>
-
-                                            {is_owner.then(|| {
-                                                view! {
-                                                    <Button
-                                                        variant=ButtonVariant::Secondary
-                                                        disabled=move || delete_board_action.pending().get()
-                                                        on_click=move |_| {
-                                                            edit_name.set(name_for_edit.clone());
-                                                            edit_description.set(desc_for_edit.clone());
-                                                            edit_name_error.set(None);
-                                                            edit_description_error.set(None);
-                                                            edit_modal_open.set(true);
-                                                        }
-                                                    >
-                                                        "Edit Board"
-                                                    </Button>
-
-                                                    <Button
-                                                        variant=ButtonVariant::Danger
-                                                        disabled=move || delete_board_action.pending().get()
-                                                        on_click=move |_| {
-                                                            if delete_board_action.pending().get_untracked() {
-                                                                return;
-                                                            }
-                                                            let msg = delete_board_confirm_message(&name_for_delete);
-                                                            if window().confirm_with_message(&msg).unwrap_or(false) {
-                                                                delete_board_action.clear();
-                                                                delete_board_action.dispatch(board_id);
-                                                            }
-                                                        }
-                                                    >
-                                                        {move || {
-                                                            if delete_board_action.pending().get() {
-                                                                "Menghapus…"
-                                                            } else {
-                                                                "Hapus Board"
-                                                            }
-                                                        }}
-                                                    </Button>
-                                                }
-                                            })}
-                                        </div>
-                                    </div>
-
-                                    <div class="flex gap-4 overflow-x-auto items-start pb-4">
-                                        <div class="w-full rounded-lg border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-500">
-                                            "Daftar list dan card akan tersedia pada langkah berikutnya."
-                                        </div>
-                                    </div>
-                                </div>
-                            }.into_any()
-                        }
-                        Ok(None) => view! {
-                            <div class="max-w-5xl rounded-lg bg-white p-6 shadow-xs border border-slate-200 space-y-4">
-                                <p
-                                    role="alert"
-                                    class="rounded-md bg-danger-100 px-3 py-2 text-sm text-danger-700"
-                                >
-                                    "Board tidak ditemukan."
-                                </p>
-                                <A href="/boards" attr:class=ButtonVariant::Primary.classes()>
-                                    "Kembali ke daftar board"
-                                </A>
-                            </div>
-                        }.into_any(),
-                        Err(err) => {
-                            let msg = parse_server_error(&err);
-                            view! {
+                <Show
+                    when=move || {
+                        let expected_id = board_id_memo.get();
+                        board_res.with(|slot| {
+                            matches!(
+                                slot,
+                                Some(Ok(Some(detail))) if Some(detail.board.id) == expected_id
+                            )
+                        })
+                    }
+                    fallback=move || {
+                        board_res.get().map(|result| match result {
+                            Ok(Some(_)) => ().into_any(),
+                            Ok(None) => view! {
                                 <div class="max-w-5xl rounded-lg bg-white p-6 shadow-xs border border-slate-200 space-y-4">
                                     <p
                                         role="alert"
                                         class="rounded-md bg-danger-100 px-3 py-2 text-sm text-danger-700"
                                     >
-                                        {msg}
+                                        "Board tidak ditemukan."
                                     </p>
-                                    <div class="flex flex-wrap items-center gap-2">
-                                        <A href="/boards" attr:class=ButtonVariant::Primary.classes()>
-                                            "Kembali ke daftar board"
-                                        </A>
+                                    <A href="/boards" attr:class=ButtonVariant::Primary.classes()>
+                                        "Kembali ke daftar board"
+                                    </A>
+                                </div>
+                            }
+                            .into_any(),
+                            Err(err) => {
+                                let msg = parse_server_error(&err);
+                                view! {
+                                    <div class="max-w-5xl rounded-lg bg-white p-6 shadow-xs border border-slate-200 space-y-4">
+                                        <p
+                                            role="alert"
+                                            class="rounded-md bg-danger-100 px-3 py-2 text-sm text-danger-700"
+                                        >
+                                            {msg}
+                                        </p>
+                                        <div class="flex flex-wrap items-center gap-2">
+                                            <A href="/boards" attr:class=ButtonVariant::Primary.classes()>
+                                                "Kembali ke daftar board"
+                                            </A>
+                                            <Button
+                                                variant=ButtonVariant::Secondary
+                                                on_click=move |_| board_res.refetch()
+                                            >
+                                                "Muat ulang"
+                                            </Button>
+                                        </div>
+                                    </div>
+                                }
+                                .into_any()
+                            }
+                        })
+                    }
+                >
+                    {
+                        view! {
+                            <Title text=move || {
+                                board_res
+                                    .with(|slot| {
+                                        slot.as_ref()
+                                            .and_then(|res| res.as_ref().ok())
+                                            .and_then(|opt| opt.as_ref())
+                                            .map(|detail| {
+                                                format!("{} — TaskFlow", detail.board.name)
+                                            })
+                                    })
+                                    .unwrap_or_else(|| "Board — TaskFlow".to_string())
+                            } />
+
+                            <div class="space-y-4">
+                                <div class="flex flex-wrap items-start justify-between gap-4">
+                                    <div class="space-y-1 min-w-0">
+                                        <div class="flex flex-wrap items-center gap-2">
+                                            <h1 class="text-2xl font-semibold text-slate-900 wrap-break-word">
+                                                {move || {
+                                                    board_res
+                                                        .with(|slot| {
+                                                            slot.as_ref()
+                                                                .and_then(|res| res.as_ref().ok())
+                                                                .and_then(|opt| opt.as_ref())
+                                                                .map(|detail| {
+                                                                    detail.board.name.clone()
+                                                                })
+                                                        })
+                                                        .unwrap_or_default()
+                                                }}
+                                            </h1>
+                                            {move || {
+                                                let role = ready_role.get();
+                                                (!role.is_empty())
+                                                    .then(|| view! { <RoleBadge role=role /> })
+                                            }}
+                                        </div>
+                                        {move || {
+                                            board_res
+                                                .with(|slot| {
+                                                    slot.as_ref()
+                                                        .and_then(|res| res.as_ref().ok())
+                                                        .and_then(|opt| opt.as_ref())
+                                                        .and_then(|detail| {
+                                                            detail.board.description.clone()
+                                                        })
+                                                })
+                                                .map(|desc| {
+                                                    view! {
+                                                        <p class="text-sm text-slate-600 wrap-break-word">
+                                                            {desc}
+                                                        </p>
+                                                    }
+                                                })
+                                        }}
+                                    </div>
+
+                                    <div class="flex flex-wrap items-center gap-2 shrink-0">
                                         <Button
                                             variant=ButtonVariant::Secondary
-                                            on_click=move |_| board_res.refetch()
+                                            on_click=move |_| members_modal_open.set(true)
                                         >
-                                            "Muat ulang"
+                                            "Anggota"
                                         </Button>
+
+                                        <Show when=move || is_board_owner(&ready_role.get())>
+                                            <Button
+                                                variant=ButtonVariant::Secondary
+                                                disabled=move || delete_board_action.pending().get()
+                                                on_click=move |_| {
+                                                    let (current_name, current_desc) = board_res
+                                                        .with_untracked(|slot| {
+                                                            slot.as_ref()
+                                                                .and_then(|res| res.as_ref().ok())
+                                                                .and_then(|opt| opt.as_ref())
+                                                                .map(|detail| {
+                                                                    (
+                                                                        detail.board.name.clone(),
+                                                                        detail
+                                                                            .board
+                                                                            .description
+                                                                            .clone()
+                                                                            .unwrap_or_default(),
+                                                                    )
+                                                                })
+                                                        })
+                                                        .unwrap_or_default();
+                                                    edit_name.set(current_name);
+                                                    edit_description.set(current_desc);
+                                                    edit_name_error.set(None);
+                                                    edit_description_error.set(None);
+                                                    edit_modal_open.set(true);
+                                                }
+                                            >
+                                                "Edit Board"
+                                            </Button>
+
+                                            <Button
+                                                variant=ButtonVariant::Danger
+                                                disabled=move || delete_board_action.pending().get()
+                                                on_click=move |_| {
+                                                    if delete_board_action.pending().get_untracked()
+                                                    {
+                                                        return;
+                                                    }
+                                                    let Some((bid, bname)) = board_res
+                                                        .with_untracked(|slot| {
+                                                            slot.as_ref()
+                                                                .and_then(|res| res.as_ref().ok())
+                                                                .and_then(|opt| opt.as_ref())
+                                                                .map(|detail| {
+                                                                    (
+                                                                        detail.board.id,
+                                                                        detail.board.name.clone(),
+                                                                    )
+                                                                })
+                                                        })
+                                                    else {
+                                                        return;
+                                                    };
+                                                    let msg = delete_board_confirm_message(&bname);
+                                                    if window()
+                                                        .confirm_with_message(&msg)
+                                                        .unwrap_or(false)
+                                                    {
+                                                        delete_board_action.clear();
+                                                        delete_board_action.dispatch(bid);
+                                                    }
+                                                }
+                                            >
+                                                {move || {
+                                                    if delete_board_action.pending().get() {
+                                                        "Menghapus…"
+                                                    } else {
+                                                        "Hapus Board"
+                                                    }
+                                                }}
+                                            </Button>
+                                        </Show>
                                     </div>
                                 </div>
-                            }.into_any()
+
+                                <div class="flex gap-4 overflow-x-auto items-start pb-4">
+                                    <Show
+                                        when=move || {
+                                            !can_edit_board_content(&ready_role.get())
+                                                && ready_lists.get().is_empty()
+                                        }
+                                    >
+                                        <div class="w-full rounded-lg border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-500">
+                                            "Belum ada list di board ini."
+                                        </div>
+                                    </Show>
+
+                                    <For
+                                        each=move || ready_lists.get()
+                                        key=|list| list.id
+                                        children=move |initial_list| {
+                                            let list_id = initial_list.id;
+                                            let list_signal = Signal::derive(move || {
+                                                board_res.with(|slot| {
+                                                    slot.as_ref()
+                                                        .and_then(|res| res.as_ref().ok())
+                                                        .and_then(|opt| opt.as_ref())
+                                                        .and_then(|detail| {
+                                                            detail
+                                                                .lists
+                                                                .iter()
+                                                                .find(|l| l.id == list_id)
+                                                                .cloned()
+                                                        })
+                                                })
+                                            });
+                                            view! {
+                                                <BoardColumn
+                                                    list_id=list_id
+                                                    list=list_signal
+                                                    my_role=ready_role
+                                                    renaming_list_id=renaming_list_id
+                                                    deleting_list_id=deleting_list_id
+                                                    creating_card_list_id=creating_card_list_id
+                                                    rename_success=rename_success
+                                                    card_created=card_created
+                                                    on_rename_list=on_rename_list
+                                                    on_delete_list=on_delete_list
+                                                    on_create_card=on_create_card
+                                                />
+                                            }
+                                        }
+                                    />
+
+                                    <Show when=move || can_edit_board_content(&ready_role.get())>
+                                        <div class="w-72 shrink-0">
+                                            <Show
+                                                when=move || adding_list.get()
+                                                fallback=move || {
+                                                    view! {
+                                                        <Button
+                                                            variant=ButtonVariant::Secondary
+                                                            class="w-full"
+                                                            on_click=move |_| {
+                                                                new_list_name.set(String::new());
+                                                                new_list_error.set(None);
+                                                                adding_list.set(true);
+                                                            }
+                                                        >
+                                                            "+ Tambah list"
+                                                        </Button>
+                                                    }
+                                                }
+                                            >
+                                                {
+                                                    view! {
+                                                        <form
+                                                            class="bg-slate-200 rounded-lg p-3 space-y-2"
+                                                            novalidate
+                                                            on:submit=on_submit_new_list
+                                                        >
+                                                            <div>
+                                                                <label
+                                                                    for="new-list-name"
+                                                                    class="block text-sm font-medium text-slate-700 mb-1"
+                                                                >
+                                                                    "Nama list"
+                                                                </label>
+                                                                <input
+                                                                    id="new-list-name"
+                                                                    node_ref=new_list_input_ref
+                                                                    name="name"
+                                                                    type="text"
+                                                                    placeholder="Mis. To Do"
+                                                                    class=move || {
+                                                                        input_class(
+                                                                            new_list_error
+                                                                                .get()
+                                                                                .is_some(),
+                                                                        )
+                                                                    }
+                                                                    prop:value=move || new_list_name.get()
+                                                                    on:input=move |ev| {
+                                                                        new_list_name
+                                                                            .set(event_target_value(&ev));
+                                                                        new_list_error.set(None);
+                                                                    }
+                                                                    on:keydown=move |ev: KeyboardEvent| {
+                                                                        if ev.key() == "Escape"
+                                                                            && !create_list_action
+                                                                                .pending()
+                                                                                .get_untracked()
+                                                                        {
+                                                                            adding_list.set(false);
+                                                                            new_list_error.set(None);
+                                                                        }
+                                                                    }
+                                                                />
+                                                                <Show when=move || {
+                                                                    new_list_error.get().is_some()
+                                                                }>
+                                                                    <p class="mt-1 text-xs text-danger-600">
+                                                                        {move || {
+                                                                            new_list_error
+                                                                                .get()
+                                                                                .unwrap_or_default()
+                                                                        }}
+                                                                    </p>
+                                                                </Show>
+                                                            </div>
+                                                            <div class="flex items-center gap-2">
+                                                                <Button
+                                                                    button_type="submit"
+                                                                    disabled=move || {
+                                                                        create_list_action
+                                                                            .pending()
+                                                                            .get()
+                                                                    }
+                                                                >
+                                                                    {move || {
+                                                                        if create_list_action
+                                                                            .pending()
+                                                                            .get()
+                                                                        {
+                                                                            "Menyimpan…"
+                                                                        } else {
+                                                                            "Tambah List"
+                                                                        }
+                                                                    }}
+                                                                </Button>
+                                                                <Button
+                                                                    variant=ButtonVariant::Secondary
+                                                                    disabled=move || {
+                                                                        create_list_action
+                                                                            .pending()
+                                                                            .get()
+                                                                    }
+                                                                    on_click=move |_| {
+                                                                        adding_list.set(false);
+                                                                        new_list_error.set(None);
+                                                                    }
+                                                                >
+                                                                    "Batal"
+                                                                </Button>
+                                                            </div>
+                                                        </form>
+                                                    }
+                                                    .into_any()
+                                                }
+                                            </Show>
+                                        </div>
+                                    </Show>
+                                </div>
+                            </div>
                         }
-                    })
-                }}
+                        .into_any()
+                    }
+                </Show>
             </Transition>
         </div>
 
@@ -616,7 +1155,24 @@ fn BoardLoading() -> impl IntoView {
 mod tests {
     use uuid::Uuid;
 
-    use super::{delete_board_confirm_message, parse_board_id};
+    use super::{
+        apply_created_card, apply_created_list, apply_deleted_list, apply_renamed_list,
+        delete_board_confirm_message, parse_board_id,
+    };
+    use crate::models::{BoardDetail, BoardInfo, CardSummary, ListDto};
+
+    fn sample_board_detail() -> BoardDetail {
+        BoardDetail {
+            board: BoardInfo {
+                id: Uuid::from_u128(1),
+                name: "Proyek Q1".to_string(),
+                description: None,
+            },
+            my_role: "owner".to_string(),
+            members: Vec::new(),
+            lists: Vec::new(),
+        }
+    }
 
     #[test]
     fn parses_valid_uuid_params_and_rejects_invalid_ones() {
@@ -632,5 +1188,78 @@ mod tests {
         let msg = delete_board_confirm_message("Proyek Q1");
         assert!(msg.contains("Proyek Q1"));
         assert!(msg.contains("Hapus board"));
+    }
+
+    #[test]
+    fn applies_list_and_card_mutations_to_board_detail_in_order() {
+        let mut detail = sample_board_detail();
+        let board_id = detail.board.id;
+        let list_a = Uuid::from_u128(10);
+        let list_b = Uuid::from_u128(20);
+
+        apply_created_list(
+            &mut detail,
+            ListDto {
+                id: list_b,
+                board_id,
+                name: "Doing".to_string(),
+                position: 2048.0,
+            },
+        );
+        apply_created_list(
+            &mut detail,
+            ListDto {
+                id: list_a,
+                board_id,
+                name: "To Do".to_string(),
+                position: 1024.0,
+            },
+        );
+        assert_eq!(detail.lists.len(), 2);
+        assert_eq!(detail.lists[0].id, list_a);
+        assert_eq!(detail.lists[1].id, list_b);
+
+        apply_renamed_list(
+            &mut detail,
+            ListDto {
+                id: list_a,
+                board_id,
+                name: "Antrean".to_string(),
+                position: 1024.0,
+            },
+        );
+        assert_eq!(detail.lists[0].name, "Antrean");
+
+        let card_1 = Uuid::from_u128(100);
+        let card_2 = Uuid::from_u128(200);
+        apply_created_card(
+            &mut detail,
+            CardSummary {
+                id: card_2,
+                list_id: list_a,
+                title: "Kedua".to_string(),
+                position: 2048.0,
+                assignee: None,
+                comment_count: 0,
+            },
+        );
+        apply_created_card(
+            &mut detail,
+            CardSummary {
+                id: card_1,
+                list_id: list_a,
+                title: "Pertama".to_string(),
+                position: 1024.0,
+                assignee: None,
+                comment_count: 0,
+            },
+        );
+        assert_eq!(detail.lists[0].cards.len(), 2);
+        assert_eq!(detail.lists[0].cards[0].id, card_1);
+        assert_eq!(detail.lists[0].cards[1].id, card_2);
+
+        apply_deleted_list(&mut detail, list_a);
+        assert_eq!(detail.lists.len(), 1);
+        assert_eq!(detail.lists[0].id, list_b);
     }
 }
