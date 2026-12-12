@@ -1,8 +1,8 @@
-use chrono::{DateTime, Datelike, Utc};
 use leptos::{ev::SubmitEvent, prelude::*};
 use leptos_meta::Title;
 use leptos_router::components::A;
 
+pub use crate::components::format_short_date;
 use crate::{
     api::boards::{CreateBoard, list_boards},
     components::{Button, ButtonVariant, Modal, Navbar, RoleBadge, ToastState, parse_server_error},
@@ -10,10 +10,6 @@ use crate::{
     pages::input_class,
     state::AuthState,
 };
-
-const INDONESIAN_SHORT_MONTHS: [&str; 12] = [
-    "Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des",
-];
 
 /// Normalized values produced by validating the Create Board form.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -65,16 +61,6 @@ pub fn validate_board_form(
             description: opt_desc,
         })
     }
-}
-
-/// Formats a UTC timestamp as `"3 Des 2026"` per `DESIGN.md` §8.
-pub fn format_short_date(dt: DateTime<Utc>) -> String {
-    let month_idx = dt.month0() as usize;
-    let month = INDONESIAN_SHORT_MONTHS
-        .get(month_idx)
-        .copied()
-        .unwrap_or("");
-    format!("{} {} {}", dt.day(), month, dt.year())
 }
 
 /// Formats member count for board summary cards.

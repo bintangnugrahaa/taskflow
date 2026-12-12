@@ -1,4 +1,5 @@
 use leptos::prelude::*;
+use uuid::Uuid;
 
 use crate::models::CardSummary;
 
@@ -17,13 +18,18 @@ pub fn user_initials(name: &str) -> String {
 
 /// Task card summary item rendered inside a board list column per `DESIGN.md` §7.
 #[component]
-pub fn CardItem(card: CardSummary) -> impl IntoView {
+pub fn CardItem(card: CardSummary, #[prop(into)] on_open: Callback<Uuid>) -> impl IntoView {
+    let card_id = card.id;
     let comment_label = format!("{} komentar", card.comment_count);
 
     view! {
-        <div class="rounded-lg bg-white p-3 shadow-xs border border-slate-200 hover:border-slate-300 cursor-pointer">
-            <p class="text-sm font-medium text-slate-900 wrap-break-word">{card.title}</p>
-            <div class="mt-2 flex items-center gap-2 text-xs text-slate-500">
+        <button
+            type="button"
+            class="block w-full text-left rounded-lg bg-white p-3 shadow-xs border border-slate-200 hover:border-slate-300 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-hidden cursor-pointer"
+            on:click=move |_| on_open.run(card_id)
+        >
+            <span class="block text-sm font-medium text-slate-900 wrap-break-word">{card.title}</span>
+            <span class="mt-2 flex items-center gap-2 text-xs text-slate-500">
                 <span
                     class="inline-flex items-center gap-1"
                     title=comment_label.clone()
@@ -60,8 +66,8 @@ pub fn CardItem(card: CardSummary) -> impl IntoView {
                         </span>
                     }
                 })}
-            </div>
-        </div>
+            </span>
+        </button>
     }
     .into_any()
 }

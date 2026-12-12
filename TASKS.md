@@ -1,6 +1,6 @@
 # TASKS.md — Progress Kamu & AI
 
-> Satu-satunya tempat melacak pekerjaan. Terakhir diperbarui: 2026-12-08.
+> Satu-satunya tempat melacak pekerjaan. Terakhir diperbarui: 2026-12-12.
 
 ## Aturan
 
@@ -33,7 +33,6 @@ Format: `- [ ] T-XXX Judul — Selesai bila: …`
 *(kosong)*
 
 ### Fase 3 — List & Card
-- [ ] **T-033** Modal card (edit judul/deskripsi, pilih assignee, hapus) — Selesai bila: perubahan tersimpan dan tampil di kolom.
 - [ ] **T-034** Drag-and-drop HTML5 untuk card (antar list + urutan) dan list (urutan), hitung posisi sesuai `ARCHITECTURE.md` §5.4 — Selesai bila: urutan bertahan setelah reload; unit test fungsi hitung posisi lulus.
 
 ### Fase 4 — Komentar
@@ -79,6 +78,7 @@ Format: `- [ ] T-XXX Judul — Selesai bila: …`
 - [x] **T-030** `repo/lists.rs` + `api/lists.rs` + `boards/get` mengembalikan lists terurut — Selesai bila: test CRUD list + otorisasi lulus. → 2026-12-07, dibuat `ListDto` di `src/models/board.rs`, `ListNameInput`/`validate_position` di `src/server/validation.rs`, pemetaan `lists_board_id_fkey` di `src/server/error.rs`, `src/server/repo/lists.rs` (`list_by_board` urut `position ASC, created_at ASC, id ASC`, `board_id_of`, `create`, `rename`, `move_to`, `delete`), `src/api/lists.rs` (`lists/{create,rename,move,delete}`, delete khusus owner via `require_list_action`), dan diperluas `api::boards::get_board` mengembalikan `lists` terurut (`cards` tetap kosong hingga T-031), plus cache `.sqlx/` dan 5 test integrasi di `tests/lists.rs`.
 - [x] **T-031** `repo/cards.rs` + `api/cards.rs` (`create`, `get` tanpa komentar dulu, `update`, `move`, `assign` tanpa notifikasi, `delete`) — Selesai bila: test: pindah card ke list board lain ditolak; assign ke viewer ditolak. → 2026-12-07, dibuat `CommentDto` (`src/models/comment.rs`) & `CardDetail` (`src/models/card.rs`), `CardTitleInput`/`CardUpdateInput` di `src/server/validation.rs`, `src/server/repo/cards.rs`, 6 endpoint di `src/api/cards.rs` (`board_id` diturunkan dari `list_id`, `cards/move` lintas board ditolak `VALIDATION` + FK komposit DB, `cards/assign` hanya ke owner/member & `None` melepas tanpa notifikasi `// TODO(T-052)`), pengisian `BoardList.cards` terurut (`comment_count: 0`) di `api::boards::get_board`, cache `.sqlx/`, serta 6 test integrasi di `tests/cards.rs` (dan penyesuaian asersi kartu di `tests/lists.rs`).
 - [x] **T-032** UI board: kolom list, card, tambah/rename/hapus list, tambah card — Selesai bila: sesuai `DESIGN.md`; tombol edit disembunyikan untuk Viewer. → 2026-12-08, dibuat `CardItem` (`src/components/card_item.rs`, judul + jumlah komentar + avatar inisial assignee) dan `BoardColumn` (`src/components/board_column.rs`, kolom `w-72`, rename list inline, hapus list khusus Owner dengan `window.confirm`, form tambah card di dasar kolom, `next_append_position` `last + 1024` / kosong `1024`, kontrol edit disembunyikan untuk Viewer), serta dihubungkan ke `BoardPage` (`src/pages/board.rs`, area kolom horizontal + form tambah list + update `board_res` di tempat).
+- [x] **T-033** Modal card (edit judul/deskripsi, pilih assignee, hapus) — Selesai bila: perubahan tersimpan dan tampil di kolom. → 2026-12-12, dibuat `CardModal` (`src/components/card_modal.rs`, `max-w-2xl`, tutup via `✕`/latar/`Esc`, edit judul & deskripsi dengan tombol `Simpan` eksplisit, pilih assignee khusus owner/member atau lepas, `Hapus card` via `window.confirm`, mode baca saja untuk Viewer tanpa area komentar), dijadikan `<button>` semantik pada `CardItem`, dipindahkan helper `format_short_date`/`select_target_value`/`textarea_target_value` ke `src/components/mod.rs`, serta dihubungkan ke `BoardColumn` & `BoardPage` (`get_card`, `update_card`, `assign_card`, `delete_card` memperbarui kolom dan detail card di tempat).
 
 ---
 

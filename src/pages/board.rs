@@ -1,8 +1,7 @@
 use leptos::{
-    ev::{Event, KeyboardEvent, SubmitEvent},
+    ev::{KeyboardEvent, SubmitEvent},
     html,
     prelude::*,
-    web_sys::HtmlTextAreaElement,
 };
 use leptos_meta::Title;
 use leptos_router::{
@@ -11,23 +10,24 @@ use leptos_router::{
     hooks::{use_navigate, use_params_map},
 };
 use uuid::Uuid;
-use wasm_bindgen::JsCast;
 
 use crate::{
     api::{
         boards::{delete_board, get_board, update_board},
-        cards::create_card,
+        cards::{assign_card, create_card, delete_card, get_card, update_card},
         lists::{create_list, delete_list, rename_list},
         members::{add_member, leave_board, remove_member, set_member_role},
     },
     components::{
-        BoardColumn, Button, ButtonVariant, MembersModal, Modal, Navbar, RoleBadge, ToastState,
+        BoardColumn, Button, ButtonVariant, CardModal, MembersModal, Modal, Navbar, RoleBadge,
+        ToastState,
         board_column::{can_edit_board_content, next_append_position, validate_list_name},
         members_modal::is_board_owner,
         parse_server_error,
         role_badge::role_badge_spec,
+        textarea_target_value,
     },
-    models::{BoardDetail, BoardList, CardSummary, ListDto},
+    models::{BoardDetail, BoardList, CardDetail, CardSummary, ListDto},
     pages::{boards::validate_board_form, input_class},
     state::AuthState,
 };
@@ -46,12 +46,6 @@ pub fn delete_board_confirm_message(board_name: &str) -> String {
 
 fn is_unauthenticated_error(err: &ServerFnError) -> bool {
     matches!(err, ServerFnError::ServerError(msg) if msg.starts_with("UNAUTHENTICATED:"))
-}
-
-fn textarea_target_value(ev: &Event) -> Option<String> {
-    ev.target()
-        .and_then(|t| t.dyn_into::<HtmlTextAreaElement>().ok())
-        .map(|el| el.value())
 }
 
 fn apply_created_list(detail: &mut BoardDetail, list: ListDto) {
@@ -97,6 +91,32 @@ fn apply_created_card(detail: &mut BoardDetail, card: CardSummary) {
         target_list
             .cards
             .sort_by(|a, b| a.position.total_cmp(&b.position));
+    }
+}
+
+fn apply_updated_card(detail: &mut BoardDetail, updated: &CardDetail) {
+    for list in &mut detail.lists {
+        if let Some(card) = list.cards.iter_mut().find(|c| c.id == updated.id) {
+            card.title = updated.title.clone();
+            card.assignee = updated.assignee.clone();
+            card.position = updated.position;
+            return;
+        }
+    }
+}
+
+fn apply_assigned_card(detail: &mut BoardDetail, updated: &CardSummary) {
+    for list in &mut detail.lists {
+        if let Some(card) = list.cards.iter_mut().find(|c| c.id == updated.id) {
+            *card = updated.clone();
+            return;
+        }
+    }
+}
+
+fn apply_deleted_card(detail: &mut BoardDetail, card_id: Uuid) {
+    for list in &mut detail.lists {
+        list.cards.retain(|c| c.id != card_id);
     }
 }
 
@@ -148,6 +168,21 @@ pub fn BoardPage() -> impl IntoView {
     let rename_success = RwSignal::new(None::<(Uuid, u64)>);
     let card_created = RwSignal::new(None::<(Uuid, u64)>);
 
+    let selected_card_id = RwSignal::new(None::<Uuid>);
+    let card_open_nonce = RwSignal::new(0u64);
+    let card_save_nonce = RwSignal::new(0u64);
+    let assignee_sync_nonce = RwSignal::new(0u64);
+
+    let card_res = Resource::new(
+        move || (selected_card_id.get(), card_open_nonce.get()),
+        |(maybe_id, nonce)| async move {
+            match maybe_id {
+                Some(id) => Some(((id, nonce), get_card(id).await)),
+                None => None,
+            }
+        },
+    );
+
     Effect::new(move |_| {
         let _ = board_id_memo.get();
         members_modal_open.set(false);
@@ -162,6 +197,17 @@ pub fn BoardPage() -> impl IntoView {
         creating_card_list_id.set(None);
         rename_success.set(None);
         card_created.set(None);
+        selected_card_id.set(None);
+    });
+
+    Effect::new(move |_| {
+        if let Some(Some(((fetched_id, fetched_nonce), Err(ref err)))) = card_res.get()
+            && selected_card_id.get_untracked() == Some(fetched_id)
+            && card_open_nonce.get_untracked() == fetched_nonce
+            && is_unauthenticated_error(err)
+        {
+            auth.set_user(None);
+        }
     });
 
     Effect::new(move |_| {
@@ -256,6 +302,25 @@ pub fn BoardPage() -> impl IntoView {
         let title = title.clone();
         let position = *position;
         async move { create_card(list_id, title, position).await }
+    });
+
+    let update_card_action =
+        Action::new(|(card_id, title, description): &(Uuid, String, String)| {
+            let card_id = *card_id;
+            let title = title.clone();
+            let description = description.clone();
+            async move { update_card(card_id, title, description).await }
+        });
+
+    let assign_card_action = Action::new(|(card_id, assignee_id): &(Uuid, Option<Uuid>)| {
+        let card_id = *card_id;
+        let assignee_id = *assignee_id;
+        async move { assign_card(card_id, assignee_id).await }
+    });
+
+    let delete_card_action = Action::new(|card_id: &Uuid| {
+        let card_id = *card_id;
+        async move { delete_card(card_id).await.map(|()| card_id) }
     });
 
     Effect::new(move |_| {
@@ -497,6 +562,96 @@ pub fn BoardPage() -> impl IntoView {
         }
     });
 
+    Effect::new(move |_| {
+        if let Some(result) = update_card_action.value().get() {
+            update_card_action.clear();
+            match result {
+                Ok(updated) => {
+                    board_res.try_update(|slot| {
+                        if let Some(Ok(Some(detail))) = slot {
+                            apply_updated_card(detail, &updated);
+                        }
+                    });
+                    card_res.try_update(|slot| {
+                        if let Some(Some(((fetched_id, _), Ok(current)))) = slot
+                            && *fetched_id == updated.id
+                        {
+                            *current = updated.clone();
+                        }
+                    });
+                    card_save_nonce.update(|n| *n += 1);
+                    toast.show_success("Card berhasil diperbarui");
+                }
+                Err(err) => {
+                    if is_unauthenticated_error(&err) {
+                        auth.set_user(None);
+                    }
+                    toast.show_server_error(&err);
+                }
+            }
+        }
+    });
+
+    Effect::new(move |_| {
+        if let Some(result) = assign_card_action.value().get() {
+            assign_card_action.clear();
+            match result {
+                Ok(summary) => {
+                    let msg = summary.assignee.as_ref().map_or_else(
+                        || "Penugasan card dilepas".to_string(),
+                        |assignee| format!("Card ditugaskan ke {}", assignee.name),
+                    );
+                    board_res.try_update(|slot| {
+                        if let Some(Ok(Some(detail))) = slot {
+                            apply_assigned_card(detail, &summary);
+                        }
+                    });
+                    card_res.try_update(|slot| {
+                        if let Some(Some(((fetched_id, _), Ok(current)))) = slot
+                            && *fetched_id == summary.id
+                        {
+                            current.assignee = summary.assignee.clone();
+                        }
+                    });
+                    assignee_sync_nonce.update(|n| *n += 1);
+                    toast.show_success(msg);
+                }
+                Err(err) => {
+                    assignee_sync_nonce.update(|n| *n += 1);
+                    if is_unauthenticated_error(&err) {
+                        auth.set_user(None);
+                    }
+                    toast.show_server_error(&err);
+                }
+            }
+        }
+    });
+
+    Effect::new(move |_| {
+        if let Some(result) = delete_card_action.value().get() {
+            delete_card_action.clear();
+            match result {
+                Ok(deleted_id) => {
+                    board_res.try_update(|slot| {
+                        if let Some(Ok(Some(detail))) = slot {
+                            apply_deleted_card(detail, deleted_id);
+                        }
+                    });
+                    if selected_card_id.get_untracked() == Some(deleted_id) {
+                        selected_card_id.set(None);
+                    }
+                    toast.show_success("Card berhasil dihapus");
+                }
+                Err(err) => {
+                    if is_unauthenticated_error(&err) {
+                        auth.set_user(None);
+                    }
+                    toast.show_server_error(&err);
+                }
+            }
+        }
+    });
+
     let close_members_modal = Callback::new(move |()| {
         let busy = add_member_action.pending().get_untracked()
             || leave_board_action.pending().get_untracked()
@@ -626,6 +781,63 @@ pub fn BoardPage() -> impl IntoView {
         create_card_action.clear();
         create_card_action.dispatch((list_id, title, position));
     });
+
+    let on_open_card = Callback::new(move |card_id: Uuid| {
+        card_open_nonce.update(|n| *n += 1);
+        selected_card_id.set(Some(card_id));
+    });
+
+    let close_card_modal = Callback::new(move |()| {
+        let busy = update_card_action.pending().get_untracked()
+            || assign_card_action.pending().get_untracked()
+            || delete_card_action.pending().get_untracked();
+        if busy {
+            return;
+        }
+        selected_card_id.set(None);
+    });
+
+    let retry_card_load = Callback::new(move |()| {
+        if selected_card_id.get_untracked().is_some() {
+            card_open_nonce.update(|n| *n += 1);
+        }
+    });
+
+    let on_save_card = Callback::new(
+        move |(card_id, title, description): (Uuid, String, String)| {
+            if update_card_action.pending().get_untracked()
+                || delete_card_action.pending().get_untracked()
+            {
+                return;
+            }
+            update_card_action.clear();
+            update_card_action.dispatch((card_id, title, description));
+        },
+    );
+
+    let on_assign_card = Callback::new(move |(card_id, assignee_id): (Uuid, Option<Uuid>)| {
+        if assign_card_action.pending().get_untracked()
+            || delete_card_action.pending().get_untracked()
+        {
+            return;
+        }
+        assign_card_action.clear();
+        assign_card_action.dispatch((card_id, assignee_id));
+    });
+
+    let on_delete_card = Callback::new(move |card_id: Uuid| {
+        if update_card_action.pending().get_untracked()
+            || assign_card_action.pending().get_untracked()
+            || delete_card_action.pending().get_untracked()
+        {
+            return;
+        }
+        delete_card_action.clear();
+        delete_card_action.dispatch(card_id);
+    });
+
+    let card_modal_open = Signal::derive(move || selected_card_id.get().is_some());
+    let card_state_signal = Signal::derive(move || card_res.get().flatten());
 
     let my_role_signal =
         Signal::derive(move || current_detail.get().map(|d| d.my_role).unwrap_or_default());
@@ -910,6 +1122,7 @@ pub fn BoardPage() -> impl IntoView {
                                                     on_rename_list=on_rename_list
                                                     on_delete_list=on_delete_list
                                                     on_create_card=on_create_card
+                                                    on_open_card=on_open_card
                                                 />
                                             }
                                         }
@@ -1059,6 +1272,25 @@ pub fn BoardPage() -> impl IntoView {
             on_leave=on_leave_board
         />
 
+        <CardModal
+            open=card_modal_open
+            card_id=selected_card_id
+            open_nonce=card_open_nonce
+            save_nonce=card_save_nonce
+            assignee_sync_nonce=assignee_sync_nonce
+            card_state=card_state_signal
+            my_role=my_role_signal
+            members=members_signal
+            save_pending=update_card_action.pending()
+            assign_pending=assign_card_action.pending()
+            delete_pending=delete_card_action.pending()
+            on_close=close_card_modal
+            on_retry=retry_card_load
+            on_save=on_save_card
+            on_assign=on_assign_card
+            on_delete=on_delete_card
+        />
+
         <Modal open=edit_modal_open title="Edit Board" on_close=close_edit_modal max_width="max-w-lg">
             <form class="space-y-4" novalidate on:submit=on_submit_edit>
                 <div>
@@ -1156,10 +1388,11 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        apply_created_card, apply_created_list, apply_deleted_list, apply_renamed_list,
-        delete_board_confirm_message, parse_board_id,
+        apply_assigned_card, apply_created_card, apply_created_list, apply_deleted_card,
+        apply_deleted_list, apply_renamed_list, apply_updated_card, delete_board_confirm_message,
+        parse_board_id,
     };
-    use crate::models::{BoardDetail, BoardInfo, CardSummary, ListDto};
+    use crate::models::{BoardDetail, BoardInfo, CardDetail, CardSummary, ListDto, UserRef};
 
     fn sample_board_detail() -> BoardDetail {
         BoardDetail {
@@ -1261,5 +1494,80 @@ mod tests {
         apply_deleted_list(&mut detail, list_a);
         assert_eq!(detail.lists.len(), 1);
         assert_eq!(detail.lists[0].id, list_b);
+    }
+
+    #[test]
+    fn applies_card_update_assign_and_delete_mutations_to_board_detail() {
+        let mut detail = sample_board_detail();
+        let board_id = detail.board.id;
+        let list_id = Uuid::from_u128(10);
+        let card_id = Uuid::from_u128(100);
+        let author = UserRef {
+            id: Uuid::from_u128(1),
+            name: "Ani".to_string(),
+        };
+        let assignee = UserRef {
+            id: Uuid::from_u128(2),
+            name: "Budi".to_string(),
+        };
+
+        apply_created_list(
+            &mut detail,
+            ListDto {
+                id: list_id,
+                board_id,
+                name: "To Do".to_string(),
+                position: 1024.0,
+            },
+        );
+        apply_created_card(
+            &mut detail,
+            CardSummary {
+                id: card_id,
+                list_id,
+                title: "Judul awal".to_string(),
+                position: 1024.0,
+                assignee: None,
+                comment_count: 3,
+            },
+        );
+
+        let now = chrono::Utc::now();
+        apply_updated_card(
+            &mut detail,
+            &CardDetail {
+                id: card_id,
+                board_id,
+                list_id,
+                title: "Judul baru".to_string(),
+                description: "Deskripsi baru".to_string(),
+                position: 1024.0,
+                assignee: Some(assignee.clone()),
+                created_by: author,
+                created_at: now,
+                updated_at: now,
+                comments: Vec::new(),
+            },
+        );
+        assert_eq!(detail.lists[0].cards[0].title, "Judul baru");
+        assert_eq!(detail.lists[0].cards[0].assignee, Some(assignee));
+        // Existing comment_count stays intact even if CardDetail.comments is empty before T-040.
+        assert_eq!(detail.lists[0].cards[0].comment_count, 3);
+
+        apply_assigned_card(
+            &mut detail,
+            &CardSummary {
+                id: card_id,
+                list_id,
+                title: "Judul baru".to_string(),
+                position: 1024.0,
+                assignee: None,
+                comment_count: 3,
+            },
+        );
+        assert_eq!(detail.lists[0].cards[0].assignee, None);
+
+        apply_deleted_card(&mut detail, card_id);
+        assert!(detail.lists[0].cards.is_empty());
     }
 }

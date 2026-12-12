@@ -77,6 +77,7 @@ pub fn BoardColumn(
     #[prop(into)] on_rename_list: Callback<(Uuid, String)>,
     #[prop(into)] on_delete_list: Callback<Uuid>,
     #[prop(into)] on_create_card: Callback<(Uuid, String, f64)>,
+    #[prop(into)] on_open_card: Callback<Uuid>,
 ) -> impl IntoView {
     let renaming = RwSignal::new(false);
     let rename_value = RwSignal::new(String::new());
@@ -374,7 +375,7 @@ pub fn BoardColumn(
                                 c.comment_count,
                             )
                         }
-                        children=move |card| view! { <CardItem card=card /> }
+                        children=move |card| view! { <CardItem card=card on_open=on_open_card /> }
                     />
                 </div>
             </Show>
