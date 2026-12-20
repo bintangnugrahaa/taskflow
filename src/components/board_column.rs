@@ -567,12 +567,14 @@ pub fn BoardColumn(
                                     </Button>
 
                                     <Show when=can_delete>
-                                        <Button
-                                            variant=ButtonVariant::Icon
-                                            class="text-slate-600 hover:bg-danger-100 hover:text-danger-700"
+                                        // Use a direct button instead of ButtonVariant::Icon so the base recipe's
+                                        // slate hover classes cannot override danger hover in Tailwind CSS order.
+                                        <button
+                                            type="button"
+                                            class="rounded-md p-2 text-slate-600 hover:bg-danger-100 hover:text-danger-700 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-hidden disabled:opacity-50 disabled:cursor-not-allowed"
                                             disabled=header_busy
-                                            aria_label="Hapus list"
-                                            on_click=move |_| {
+                                            aria-label="Hapus list"
+                                            on:click=move |_| {
                                                 if header_busy() {
                                                     return;
                                                 }
@@ -601,7 +603,7 @@ pub fn BoardColumn(
                                                     d="m14.74 9-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 0 1-2.244 2.077H8.084a2.25 2.25 0 0 1-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 0 0-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 0 1 3.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 0 0-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 0 0-7.5 0"
                                                 />
                                             </svg>
-                                        </Button>
+                                        </button>
                                     </Show>
                                 </div>
                             </Show>
@@ -828,8 +830,20 @@ mod tests {
 
         assert_eq!(compute_position(Some(f64::NAN), None), POSITION_STEP);
         assert_eq!(compute_position(None, Some(f64::INFINITY)), POSITION_STEP);
+        assert_eq!(
+            compute_position(Some(f64::NAN), Some(f64::INFINITY)),
+            POSITION_STEP
+        );
         assert_eq!(compute_position(Some(f64::NEG_INFINITY), Some(1024.0)), 0.0);
         assert_eq!(compute_position(Some(2048.0), Some(f64::NAN)), 3072.0);
+
+        let max_after = compute_position(Some(f64::MAX), None);
+        assert!(max_after.is_finite());
+        assert_eq!(max_after, f64::MAX);
+
+        let min_before = compute_position(None, Some(f64::MIN));
+        assert!(min_before.is_finite());
+        assert_eq!(min_before, f64::MIN);
 
         let max_mid = compute_position(Some(f64::MAX), Some(f64::MAX));
         assert!(max_mid.is_finite());
@@ -890,7 +904,12 @@ mod tests {
             ],
         );
         let list_b = sample_list(2, 2048.0, Vec::new());
-        let lists = vec![list_a, list_b];
+        let list_c = sample_list(
+            3,
+            3072.0,
+            vec![sample_card(40, 3, 1024.0), sample_card(50, 3, 2048.0)],
+        );
+        let lists = vec![list_a, list_b, list_c];
 
         // No-op: self, already before next, already after prev, already at bottom.
         assert_eq!(
@@ -993,6 +1012,43 @@ mod tests {
                 }
             ),
             Some(1024.0)
+        );
+        // Move card 10 to top, middle, and bottom of non-empty list C.
+        assert_eq!(
+            compute_card_drop_position(
+                &lists,
+                Uuid::from_u128(10),
+                CardDropTarget {
+                    list_id: Uuid::from_u128(3),
+                    anchor_card_id: Some(Uuid::from_u128(40)),
+                    placement: DropPlacement::Before,
+                }
+            ),
+            Some(0.0)
+        );
+        assert_eq!(
+            compute_card_drop_position(
+                &lists,
+                Uuid::from_u128(10),
+                CardDropTarget {
+                    list_id: Uuid::from_u128(3),
+                    anchor_card_id: Some(Uuid::from_u128(40)),
+                    placement: DropPlacement::After,
+                }
+            ),
+            Some(1536.0)
+        );
+        assert_eq!(
+            compute_card_drop_position(
+                &lists,
+                Uuid::from_u128(10),
+                CardDropTarget {
+                    list_id: Uuid::from_u128(3),
+                    anchor_card_id: None,
+                    placement: DropPlacement::After,
+                }
+            ),
+            Some(3072.0)
         );
     }
 

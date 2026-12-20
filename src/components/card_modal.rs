@@ -12,8 +12,6 @@ use crate::{
     models::{CardDetail, MemberDto},
 };
 
-const ASSIGNEE_SELECT_CLASS: &str = "block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-primary-500 focus:ring-2 focus:ring-primary-500 focus:outline-hidden disabled:opacity-50 disabled:cursor-not-allowed";
-
 /// Validated values produced by the card edit form.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CardUpdateFormValues {
@@ -376,7 +374,10 @@ fn CardDetailBody(
                     <select
                         id="card-assignee"
                         name="assignee_id"
-                        class=ASSIGNEE_SELECT_CLASS
+                        class=format!(
+                            "{} disabled:opacity-50 disabled:cursor-not-allowed",
+                            input_class(false)
+                        )
                         disabled=assign_or_delete_pending
                         prop:value=selected_assignee_id
                         on:change=move |ev| {
