@@ -1,5 +1,5 @@
 use leptos::{
-    ev::{KeyboardEvent, SubmitEvent},
+    ev::{DragEvent, KeyboardEvent, SubmitEvent},
     html,
     prelude::*,
 };
@@ -13,11 +13,154 @@ use crate::{
 /// Default position increment between adjacent lists or cards per `ARCHITECTURE.md` §5.4.
 pub const POSITION_STEP: f64 = 1024.0;
 
+/// Active HTML5 drag operation inside a board page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DragState {
+    Card { card_id: Uuid },
+    List { list_id: Uuid },
+}
+
+/// Insertion side relative to a hovered card or list column.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DropPlacement {
+    Before,
+    After,
+}
+
+/// Active drop target for a dragged card (`anchor_card_id: None` appends to the column end).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CardDropTarget {
+    pub list_id: Uuid,
+    pub anchor_card_id: Option<Uuid>,
+    pub placement: DropPlacement,
+}
+
+/// Active drop target for a dragged list column.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ListDropTarget {
+    pub anchor_list_id: Uuid,
+    pub placement: DropPlacement,
+}
+
+/// Computes a new `DOUBLE PRECISION` position from optional neighboring positions per `ARCHITECTURE.md` §5.4.
+pub fn compute_position(prev: Option<f64>, next: Option<f64>) -> f64 {
+    match (
+        prev.filter(|pos| pos.is_finite()),
+        next.filter(|pos| pos.is_finite()),
+    ) {
+        (Some(p), Some(n)) => {
+            let sum = p + n;
+            if sum.is_finite() {
+                sum / 2.0
+            } else {
+                (p / 2.0) + (n / 2.0)
+            }
+        }
+        (Some(p), None) => p + POSITION_STEP,
+        (None, Some(n)) => n - POSITION_STEP,
+        (None, None) => POSITION_STEP,
+    }
+}
+
 /// Computes the position for an item appended to a list or board (`last + 1024`, or `1024` if empty).
 pub fn next_append_position(last_position: Option<f64>) -> f64 {
-    last_position
-        .filter(|pos| pos.is_finite())
-        .map_or(POSITION_STEP, |last| last + POSITION_STEP)
+    compute_position(last_position, None)
+}
+
+/// Determines whether `cursor` falls in the leading (`Before`) or trailing (`After`) half of an element span.
+pub fn placement_from_bounds(cursor: f64, start: f64, size: f64) -> DropPlacement {
+    if size <= 0.0 || !cursor.is_finite() || !start.is_finite() || !size.is_finite() {
+        return DropPlacement::After;
+    }
+    if cursor < start + (size / 2.0) {
+        DropPlacement::Before
+    } else {
+        DropPlacement::After
+    }
+}
+
+/// Computes the target position for dropping `card_id` into `lists`, returning `None` for no-op drops.
+pub fn compute_card_drop_position(
+    lists: &[BoardList],
+    card_id: Uuid,
+    target: CardDropTarget,
+) -> Option<f64> {
+    let target_list = lists.iter().find(|l| l.id == target.list_id)?;
+    let old_idx = target_list.cards.iter().position(|c| c.id == card_id);
+    let remaining: Vec<f64> = target_list
+        .cards
+        .iter()
+        .filter(|c| c.id != card_id)
+        .map(|c| c.position)
+        .collect();
+    let remaining_ids: Vec<Uuid> = target_list
+        .cards
+        .iter()
+        .filter(|c| c.id != card_id)
+        .map(|c| c.id)
+        .collect();
+
+    let insert_idx = match target.anchor_card_id {
+        Some(anchor_id) if anchor_id == card_id => return None,
+        Some(anchor_id) => match remaining_ids.iter().position(|id| *id == anchor_id) {
+            Some(anchor_idx) => match target.placement {
+                DropPlacement::Before => anchor_idx,
+                DropPlacement::After => anchor_idx + 1,
+            },
+            None => remaining.len(),
+        },
+        None => remaining.len(),
+    };
+
+    if old_idx == Some(insert_idx) {
+        return None;
+    }
+
+    let prev = insert_idx
+        .checked_sub(1)
+        .and_then(|idx| remaining.get(idx).copied());
+    let next = remaining.get(insert_idx).copied();
+    Some(compute_position(prev, next))
+}
+
+/// Computes the target position for dropping `list_id` relative to another list, returning `None` for no-op drops.
+pub fn compute_list_drop_position(
+    lists: &[BoardList],
+    list_id: Uuid,
+    target: ListDropTarget,
+) -> Option<f64> {
+    if target.anchor_list_id == list_id {
+        return None;
+    }
+    let old_idx = lists.iter().position(|l| l.id == list_id)?;
+    let remaining_ids: Vec<Uuid> = lists
+        .iter()
+        .filter(|l| l.id != list_id)
+        .map(|l| l.id)
+        .collect();
+    let remaining_positions: Vec<f64> = lists
+        .iter()
+        .filter(|l| l.id != list_id)
+        .map(|l| l.position)
+        .collect();
+
+    let anchor_idx = remaining_ids
+        .iter()
+        .position(|id| *id == target.anchor_list_id)?;
+    let insert_idx = match target.placement {
+        DropPlacement::Before => anchor_idx,
+        DropPlacement::After => anchor_idx + 1,
+    };
+
+    if old_idx == insert_idx {
+        return None;
+    }
+
+    let prev = insert_idx
+        .checked_sub(1)
+        .and_then(|idx| remaining_positions.get(idx).copied());
+    let next = remaining_positions.get(insert_idx).copied();
+    Some(compute_position(prev, next))
 }
 
 /// Returns `true` when the active user can create/rename lists and create cards (`"owner"` or `"member"`).
@@ -74,11 +217,17 @@ pub fn BoardColumn(
     #[prop(into)] creating_card_list_id: Signal<Option<Uuid>>,
     #[prop(into)] rename_success: Signal<Option<(Uuid, u64)>>,
     #[prop(into)] card_created: Signal<Option<(Uuid, u64)>>,
+    drag_state: RwSignal<Option<DragState>>,
+    card_drop_target: RwSignal<Option<CardDropTarget>>,
+    list_drop_target: RwSignal<Option<ListDropTarget>>,
     #[prop(into)] on_rename_list: Callback<(Uuid, String)>,
     #[prop(into)] on_delete_list: Callback<Uuid>,
     #[prop(into)] on_create_card: Callback<(Uuid, String, f64)>,
     #[prop(into)] on_open_card: Callback<Uuid>,
+    #[prop(into)] on_drop_card: Callback<CardDropTarget>,
+    #[prop(into)] on_drop_list: Callback<ListDropTarget>,
 ) -> impl IntoView {
+    let column_ref = NodeRef::<html::Section>::new();
     let renaming = RwSignal::new(false);
     let rename_value = RwSignal::new(String::new());
     let rename_error = RwSignal::new(None::<String>);
@@ -211,10 +360,162 @@ pub fn BoardColumn(
         }
     };
 
+    let can_drag = Signal::derive(can_edit);
+    let column_draggable = move || can_edit() && !renaming.get() && !adding_card.get();
+    let is_list_dragging = move || {
+        matches!(
+            drag_state.get(),
+            Some(DragState::List { list_id: id }) if id == list_id
+        )
+    };
+    let is_column_drop_target = move || {
+        let is_card_append_target = matches!(
+            card_drop_target.get(),
+            Some(target) if target.list_id == list_id && target.anchor_card_id.is_none()
+        );
+        let is_list_target = matches!(
+            list_drop_target.get(),
+            Some(target) if target.anchor_list_id == list_id
+        );
+        is_card_append_target || is_list_target
+    };
+    let column_class = move || {
+        let mut class =
+            "w-72 shrink-0 bg-slate-200 rounded-lg p-3 flex flex-col space-y-2".to_string();
+        if is_list_dragging() {
+            class.push_str(" opacity-50");
+        }
+        if is_column_drop_target() {
+            class.push_str(" ring-2 ring-primary-500");
+        }
+        class
+    };
+
+    let on_dragstart = move |ev: DragEvent| {
+        if !can_edit_board_content(&my_role.get_untracked())
+            || renaming.get_untracked()
+            || adding_card.get_untracked()
+            || matches!(drag_state.get_untracked(), Some(DragState::Card { .. }))
+        {
+            ev.prevent_default();
+            return;
+        }
+        // Setting text/plain data is mandatory in Firefox to initiate HTML5 drag-and-drop.
+        if let Some(dt) = ev.data_transfer() {
+            dt.set_effect_allowed("move");
+            let _ = dt.set_data("text/plain", &format!("list:{list_id}"));
+        }
+        card_drop_target.set(None);
+        list_drop_target.set(None);
+        drag_state.set(Some(DragState::List { list_id }));
+    };
+
+    let on_dragover = move |ev: DragEvent| {
+        if !can_edit_board_content(&my_role.get_untracked()) {
+            return;
+        }
+        match drag_state.get_untracked() {
+            Some(DragState::Card { .. }) => {
+                ev.prevent_default();
+                if let Some(dt) = ev.data_transfer() {
+                    dt.set_drop_effect("move");
+                }
+                list_drop_target.set(None);
+                let next_target = CardDropTarget {
+                    list_id,
+                    anchor_card_id: None,
+                    placement: DropPlacement::After,
+                };
+                if card_drop_target.get_untracked() != Some(next_target) {
+                    card_drop_target.set(Some(next_target));
+                }
+            }
+            Some(DragState::List {
+                list_id: dragged_id,
+            }) => {
+                ev.prevent_default();
+                if let Some(dt) = ev.data_transfer() {
+                    dt.set_drop_effect("move");
+                }
+                card_drop_target.set(None);
+                if dragged_id == list_id {
+                    list_drop_target.set(None);
+                    return;
+                }
+                let placement = column_ref
+                    .get_untracked()
+                    .map(|el| {
+                        let rect = el.get_bounding_client_rect();
+                        placement_from_bounds(ev.client_x() as f64, rect.x(), rect.width())
+                    })
+                    .unwrap_or(DropPlacement::After);
+                let next_target = ListDropTarget {
+                    anchor_list_id: list_id,
+                    placement,
+                };
+                if list_drop_target.get_untracked() != Some(next_target) {
+                    list_drop_target.set(Some(next_target));
+                }
+            }
+            None => {}
+        }
+    };
+
+    let on_drop = move |ev: DragEvent| {
+        if !can_edit_board_content(&my_role.get_untracked()) {
+            return;
+        }
+        match drag_state.get_untracked() {
+            Some(DragState::Card { .. }) => {
+                ev.prevent_default();
+                on_drop_card.run(CardDropTarget {
+                    list_id,
+                    anchor_card_id: None,
+                    placement: DropPlacement::After,
+                });
+            }
+            Some(DragState::List {
+                list_id: dragged_id,
+            }) => {
+                ev.prevent_default();
+                if dragged_id == list_id {
+                    drag_state.set(None);
+                    card_drop_target.set(None);
+                    list_drop_target.set(None);
+                    return;
+                }
+                let placement = column_ref
+                    .get_untracked()
+                    .map(|el| {
+                        let rect = el.get_bounding_client_rect();
+                        placement_from_bounds(ev.client_x() as f64, rect.x(), rect.width())
+                    })
+                    .unwrap_or(DropPlacement::After);
+                on_drop_list.run(ListDropTarget {
+                    anchor_list_id: list_id,
+                    placement,
+                });
+            }
+            None => {}
+        }
+    };
+
+    let on_dragend = move |_| {
+        drag_state.set(None);
+        card_drop_target.set(None);
+        list_drop_target.set(None);
+    };
+
     view! {
         <section
+            node_ref=column_ref
             aria-label=move || list.get().map(|l| l.name).unwrap_or_default()
-            class="w-72 shrink-0 bg-slate-200 rounded-lg p-3 flex flex-col space-y-2"
+            draggable=move || if column_draggable() { "true" } else { "false" }
+            class=column_class
+            on:dragstart=on_dragstart
+            on:dragover=on_dragover
+            on:drop=on_drop
+            on:dragend=on_dragend
         >
             <Show
                 when=move || renaming.get()
@@ -375,7 +676,20 @@ pub fn BoardColumn(
                                 c.comment_count,
                             )
                         }
-                        children=move |card| view! { <CardItem card=card on_open=on_open_card /> }
+                        children=move |card| {
+                            view! {
+                                <CardItem
+                                    card=card
+                                    list_id=list_id
+                                    can_drag=can_drag
+                                    drag_state=drag_state
+                                    card_drop_target=card_drop_target
+                                    list_drop_target=list_drop_target
+                                    on_open=on_open_card
+                                    on_drop_card=on_drop_card
+                                />
+                            }
+                        }
                     />
                 </div>
             </Show>
@@ -466,10 +780,65 @@ pub fn BoardColumn(
 
 #[cfg(test)]
 mod tests {
+    use uuid::Uuid;
+
     use super::{
-        POSITION_STEP, can_delete_list, can_edit_board_content, delete_list_confirm_message,
-        next_append_position, validate_card_title, validate_list_name,
+        CardDropTarget, DropPlacement, ListDropTarget, POSITION_STEP, can_delete_list,
+        can_edit_board_content, compute_card_drop_position, compute_list_drop_position,
+        compute_position, delete_list_confirm_message, next_append_position, placement_from_bounds,
+        validate_card_title, validate_list_name,
     };
+    use crate::models::{BoardList, CardSummary};
+
+    fn sample_card(id: u128, list_id: u128, position: f64) -> CardSummary {
+        CardSummary {
+            id: Uuid::from_u128(id),
+            list_id: Uuid::from_u128(list_id),
+            title: format!("Card {id}"),
+            position,
+            assignee: None,
+            comment_count: 0,
+        }
+    }
+
+    fn sample_list(id: u128, position: f64, cards: Vec<CardSummary>) -> BoardList {
+        BoardList {
+            id: Uuid::from_u128(id),
+            name: format!("List {id}"),
+            position,
+            cards,
+        }
+    }
+
+    #[test]
+    fn compute_position_handles_empty_edges_middle_and_edge_cases() {
+        assert_eq!(compute_position(None, None), POSITION_STEP);
+        assert_eq!(compute_position(None, Some(1024.0)), 0.0);
+        assert_eq!(compute_position(None, Some(0.0)), -1024.0);
+        assert_eq!(compute_position(None, Some(512.0)), -512.0);
+        assert_eq!(compute_position(Some(1024.0), None), 2048.0);
+        assert_eq!(compute_position(Some(-1024.0), None), 0.0);
+
+        assert_eq!(compute_position(Some(1024.0), Some(2048.0)), 1536.0);
+        assert_eq!(compute_position(Some(1024.0), Some(1025.0)), 1024.5);
+        assert_eq!(compute_position(Some(-2048.0), Some(-1024.0)), -1536.0);
+        assert_eq!(compute_position(Some(-500.0), Some(500.0)), 0.0);
+        assert_eq!(compute_position(Some(1024.0), Some(1024.0)), 1024.0);
+        assert_eq!(compute_position(Some(2048.0), Some(1024.0)), 1536.0);
+
+        assert_eq!(compute_position(Some(f64::NAN), None), POSITION_STEP);
+        assert_eq!(compute_position(None, Some(f64::INFINITY)), POSITION_STEP);
+        assert_eq!(compute_position(Some(f64::NEG_INFINITY), Some(1024.0)), 0.0);
+        assert_eq!(compute_position(Some(2048.0), Some(f64::NAN)), 3072.0);
+
+        let max_mid = compute_position(Some(f64::MAX), Some(f64::MAX));
+        assert!(max_mid.is_finite());
+        assert_eq!(max_mid, f64::MAX);
+
+        let opposite_mid = compute_position(Some(f64::MIN), Some(f64::MAX));
+        assert!(opposite_mid.is_finite());
+        assert_eq!(opposite_mid, 0.0);
+    }
 
     #[test]
     fn calculates_append_position_for_empty_and_non_empty_collections() {
@@ -479,6 +848,217 @@ mod tests {
         assert_eq!(next_append_position(Some(2560.5)), 3584.5);
         assert_eq!(next_append_position(Some(f64::NAN)), POSITION_STEP);
         assert_eq!(next_append_position(Some(f64::INFINITY)), POSITION_STEP);
+    }
+
+    #[test]
+    fn placement_from_bounds_splits_element_at_midpoint() {
+        assert_eq!(
+            placement_from_bounds(100.0, 100.0, 80.0),
+            DropPlacement::Before
+        );
+        assert_eq!(
+            placement_from_bounds(139.9, 100.0, 80.0),
+            DropPlacement::Before
+        );
+        assert_eq!(
+            placement_from_bounds(140.0, 100.0, 80.0),
+            DropPlacement::After
+        );
+        assert_eq!(
+            placement_from_bounds(180.0, 100.0, 80.0),
+            DropPlacement::After
+        );
+        assert_eq!(
+            placement_from_bounds(100.0, 100.0, 0.0),
+            DropPlacement::After
+        );
+        assert_eq!(
+            placement_from_bounds(f64::NAN, 100.0, 80.0),
+            DropPlacement::After
+        );
+    }
+
+    #[test]
+    fn compute_card_drop_position_handles_reorder_cross_list_and_no_ops() {
+        let list_a = sample_list(
+            1,
+            1024.0,
+            vec![
+                sample_card(10, 1, 1024.0),
+                sample_card(20, 1, 2048.0),
+                sample_card(30, 1, 3072.0),
+            ],
+        );
+        let list_b = sample_list(2, 2048.0, Vec::new());
+        let lists = vec![list_a, list_b];
+
+        // No-op: self, already before next, already after prev, already at bottom.
+        assert_eq!(
+            compute_card_drop_position(
+                &lists,
+                Uuid::from_u128(10),
+                CardDropTarget {
+                    list_id: Uuid::from_u128(1),
+                    anchor_card_id: Some(Uuid::from_u128(10)),
+                    placement: DropPlacement::Before,
+                }
+            ),
+            None
+        );
+        assert_eq!(
+            compute_card_drop_position(
+                &lists,
+                Uuid::from_u128(10),
+                CardDropTarget {
+                    list_id: Uuid::from_u128(1),
+                    anchor_card_id: Some(Uuid::from_u128(20)),
+                    placement: DropPlacement::Before,
+                }
+            ),
+            None
+        );
+        assert_eq!(
+            compute_card_drop_position(
+                &lists,
+                Uuid::from_u128(20),
+                CardDropTarget {
+                    list_id: Uuid::from_u128(1),
+                    anchor_card_id: Some(Uuid::from_u128(10)),
+                    placement: DropPlacement::After,
+                }
+            ),
+            None
+        );
+        assert_eq!(
+            compute_card_drop_position(
+                &lists,
+                Uuid::from_u128(30),
+                CardDropTarget {
+                    list_id: Uuid::from_u128(1),
+                    anchor_card_id: None,
+                    placement: DropPlacement::After,
+                }
+            ),
+            None
+        );
+
+        // Move card 10 between 20 and 30.
+        assert_eq!(
+            compute_card_drop_position(
+                &lists,
+                Uuid::from_u128(10),
+                CardDropTarget {
+                    list_id: Uuid::from_u128(1),
+                    anchor_card_id: Some(Uuid::from_u128(30)),
+                    placement: DropPlacement::Before,
+                }
+            ),
+            Some(2560.0)
+        );
+        // Move card 30 before card 10 (top edge).
+        assert_eq!(
+            compute_card_drop_position(
+                &lists,
+                Uuid::from_u128(30),
+                CardDropTarget {
+                    list_id: Uuid::from_u128(1),
+                    anchor_card_id: Some(Uuid::from_u128(10)),
+                    placement: DropPlacement::Before,
+                }
+            ),
+            Some(0.0)
+        );
+        // Move card 10 to bottom of list A.
+        assert_eq!(
+            compute_card_drop_position(
+                &lists,
+                Uuid::from_u128(10),
+                CardDropTarget {
+                    list_id: Uuid::from_u128(1),
+                    anchor_card_id: None,
+                    placement: DropPlacement::After,
+                }
+            ),
+            Some(4096.0)
+        );
+        // Move card 10 to empty list B.
+        assert_eq!(
+            compute_card_drop_position(
+                &lists,
+                Uuid::from_u128(10),
+                CardDropTarget {
+                    list_id: Uuid::from_u128(2),
+                    anchor_card_id: None,
+                    placement: DropPlacement::After,
+                }
+            ),
+            Some(1024.0)
+        );
+    }
+
+    #[test]
+    fn compute_list_drop_position_handles_reorder_and_no_ops() {
+        let lists = vec![
+            sample_list(1, 1024.0, Vec::new()),
+            sample_list(2, 2048.0, Vec::new()),
+            sample_list(3, 3072.0, Vec::new()),
+        ];
+
+        assert_eq!(
+            compute_list_drop_position(
+                &lists,
+                Uuid::from_u128(1),
+                ListDropTarget {
+                    anchor_list_id: Uuid::from_u128(1),
+                    placement: DropPlacement::After,
+                }
+            ),
+            None
+        );
+        assert_eq!(
+            compute_list_drop_position(
+                &lists,
+                Uuid::from_u128(1),
+                ListDropTarget {
+                    anchor_list_id: Uuid::from_u128(2),
+                    placement: DropPlacement::Before,
+                }
+            ),
+            None
+        );
+        assert_eq!(
+            compute_list_drop_position(
+                &lists,
+                Uuid::from_u128(1),
+                ListDropTarget {
+                    anchor_list_id: Uuid::from_u128(3),
+                    placement: DropPlacement::Before,
+                }
+            ),
+            Some(2560.0)
+        );
+        assert_eq!(
+            compute_list_drop_position(
+                &lists,
+                Uuid::from_u128(3),
+                ListDropTarget {
+                    anchor_list_id: Uuid::from_u128(1),
+                    placement: DropPlacement::Before,
+                }
+            ),
+            Some(0.0)
+        );
+        assert_eq!(
+            compute_list_drop_position(
+                &lists,
+                Uuid::from_u128(1),
+                ListDropTarget {
+                    anchor_list_id: Uuid::from_u128(3),
+                    placement: DropPlacement::After,
+                }
+            ),
+            Some(4096.0)
+        );
     }
 
     #[test]

@@ -31,6 +31,7 @@ Satu package, dua target build (`ssr` untuk server, `hydrate` untuk WASM). `Carg
 | `uuid` | 1.29.3 | `serde` (tanpa `v4`; ID dibuat oleh PostgreSQL) |
 | `chrono` | 0.4.45 | `serde` |
 | `wasm-bindgen` | 0.2.130 | Untuk entry `hydrate()`. Versi akhir ditentukan `Cargo.lock`; `cargo-leptos` menyesuaikan CLI-nya |
+| `web-sys` | 0.3.107 | Fitur `DataTransfer`, `DomRect` (ditambahkan di T-034 atas persetujuan manusia untuk HTML5 DnD lintas browser termasuk Firefox dan deteksi posisi drop) |
 | `console_error_panic_hook` | 0.1.7 | Hanya `hydrate` |
 | `gloo-net` | 0.8.0 | `websocket` (klien WebSocket di browser; hanya `hydrate`) |
 | `futures-util` | 0.3.34 | Untuk `split()`, `StreamExt`, `SinkExt` |
@@ -83,6 +84,7 @@ serde_json = "1.0.154"
 uuid = { version = "1.29.3", features = ["serde"] }
 chrono = { version = "0.4.45", features = ["serde"] }
 wasm-bindgen = "0.2.130"
+web-sys = { version = "0.3.107", features = ["DataTransfer", "DomRect"] }
 console_error_panic_hook = { version = "0.1.7", optional = true }
 gloo-net = { version = "0.8.0", features = ["websocket"], optional = true }
 futures-util = "0.3.34"
@@ -127,6 +129,9 @@ lib-features = ["hydrate"]
 > **Catatan perubahan T-001 (2026-12-03):**
 > - Di `[package.metadata.leptos]`, baris `tailwind-input-file = "style/tailwind.css"` sementara dikomentari hingga T-002 karena `cargo-leptos` 0.3.13 menjalankan `tailwindcss` saat `build`/`watch` dan gagal jika file `style/tailwind.css` belum ada (`Specified input file .\style\tailwind.css does not exist`).
 > - Instalasi `cargo-leptos` 0.3.13 dari source membutuhkan toolchain lebih baru dari `1.94.0` (mis. `cargo +stable install cargo-leptos --locked --version 0.3.13`) karena dependency transitifnya (`cargo-util-schemas@0.14.3` / `kstring@2.0.5`) mensyaratkan `rustc` 1.96/1.97; selain itu `cargo-leptos` 0.3.13 mengunduh Tailwind CLI `v4.2.1` secara default kecuali `LEPTOS_TAILWIND_VERSION=v4.3.5` disetel.
+>
+> **Catatan perubahan T-034 (2026-12-20):**
+> - Ditambahkan dependency langsung `web-sys = { version = "0.3.107", features = ["DataTransfer", "DomRect"] }` (versi sama dengan yang sudah ada di `Cargo.lock`) untuk mendukung `DragEvent::data_transfer()` (`set_data` wajib di Firefox) dan `Element::get_bounding_client_rect()` pada HTML5 drag-and-drop card & list.
 
 ## 3. Konfigurasi Lingkungan
 

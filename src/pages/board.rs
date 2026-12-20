@@ -14,14 +14,18 @@ use uuid::Uuid;
 use crate::{
     api::{
         boards::{delete_board, get_board, update_board},
-        cards::{assign_card, create_card, delete_card, get_card, update_card},
-        lists::{create_list, delete_list, rename_list},
+        cards::{assign_card, create_card, delete_card, get_card, move_card, update_card},
+        lists::{create_list, delete_list, move_list, rename_list},
         members::{add_member, leave_board, remove_member, set_member_role},
     },
     components::{
         BoardColumn, Button, ButtonVariant, CardModal, MembersModal, Modal, Navbar, RoleBadge,
         ToastState,
-        board_column::{can_edit_board_content, next_append_position, validate_list_name},
+        board_column::{
+            CardDropTarget, DragState, ListDropTarget, can_edit_board_content,
+            compute_card_drop_position, compute_list_drop_position, next_append_position,
+            validate_list_name,
+        },
         members_modal::is_board_owner,
         parse_server_error,
         role_badge::role_badge_spec,
@@ -120,6 +124,43 @@ fn apply_deleted_card(detail: &mut BoardDetail, card_id: Uuid) {
     }
 }
 
+fn apply_moved_list(detail: &mut BoardDetail, list_id: Uuid, position: f64) {
+    if let Some(target) = detail
+        .lists
+        .iter_mut()
+        .find(|existing| existing.id == list_id)
+    {
+        target.position = position;
+        detail
+            .lists
+            .sort_by(|a, b| a.position.total_cmp(&b.position));
+    }
+}
+
+fn apply_moved_card(detail: &mut BoardDetail, card_id: Uuid, target_list_id: Uuid, position: f64) {
+    if !detail.lists.iter().any(|l| l.id == target_list_id) {
+        return;
+    }
+    let mut moved = None;
+    for list in &mut detail.lists {
+        if let Some(idx) = list.cards.iter().position(|c| c.id == card_id) {
+            let mut card = list.cards.remove(idx);
+            card.list_id = target_list_id;
+            card.position = position;
+            moved = Some(card);
+            break;
+        }
+    }
+    if let Some(card) = moved
+        && let Some(target_list) = detail.lists.iter_mut().find(|l| l.id == target_list_id)
+    {
+        target_list.cards.push(card);
+        target_list
+            .cards
+            .sort_by(|a, b| a.position.total_cmp(&b.position));
+    }
+}
+
 /// Authenticated `/boards/:id` page with board header, owner board management, and MembersModal.
 #[component]
 pub fn BoardPage() -> impl IntoView {
@@ -173,6 +214,10 @@ pub fn BoardPage() -> impl IntoView {
     let card_save_nonce = RwSignal::new(0u64);
     let assignee_sync_nonce = RwSignal::new(0u64);
 
+    let drag_state = RwSignal::new(None::<DragState>);
+    let card_drop_target = RwSignal::new(None::<CardDropTarget>);
+    let list_drop_target = RwSignal::new(None::<ListDropTarget>);
+
     let card_res = Resource::new(
         move || (selected_card_id.get(), card_open_nonce.get()),
         |(maybe_id, nonce)| async move {
@@ -198,6 +243,9 @@ pub fn BoardPage() -> impl IntoView {
         rename_success.set(None);
         card_created.set(None);
         selected_card_id.set(None);
+        drag_state.set(None);
+        card_drop_target.set(None);
+        list_drop_target.set(None);
     });
 
     Effect::new(move |_| {
@@ -223,6 +271,9 @@ pub fn BoardPage() -> impl IntoView {
             if !can_edit_board_content(&detail.my_role) {
                 adding_list.set(false);
                 new_list_error.set(None);
+                drag_state.set(None);
+                card_drop_target.set(None);
+                list_drop_target.set(None);
             }
             current_detail.set(Some(detail));
         }
@@ -321,6 +372,19 @@ pub fn BoardPage() -> impl IntoView {
     let delete_card_action = Action::new(|card_id: &Uuid| {
         let card_id = *card_id;
         async move { delete_card(card_id).await.map(|()| card_id) }
+    });
+
+    let move_list_action = Action::new(|(list_id, position): &(Uuid, f64)| {
+        let list_id = *list_id;
+        let position = *position;
+        async move { move_list(list_id, position).await }
+    });
+
+    let move_card_action = Action::new(|(card_id, list_id, position): &(Uuid, Uuid, f64)| {
+        let card_id = *card_id;
+        let list_id = *list_id;
+        let position = *position;
+        async move { move_card(card_id, list_id, position).await }
     });
 
     Effect::new(move |_| {
@@ -652,6 +716,54 @@ pub fn BoardPage() -> impl IntoView {
         }
     });
 
+    Effect::new(move |_| {
+        if let Some(result) = move_list_action.value().get() {
+            move_list_action.clear();
+            match result {
+                Ok(list) => {
+                    let list_id = list.id;
+                    let position = list.position;
+                    board_res.try_update(|slot| {
+                        if let Some(Ok(Some(detail))) = slot {
+                            apply_renamed_list(detail, list);
+                            apply_moved_list(detail, list_id, position);
+                        }
+                    });
+                }
+                Err(err) => {
+                    if is_unauthenticated_error(&err) {
+                        auth.set_user(None);
+                    }
+                    toast.show_server_error(&err);
+                    board_res.refetch();
+                }
+            }
+        }
+    });
+
+    Effect::new(move |_| {
+        if let Some(result) = move_card_action.value().get() {
+            move_card_action.clear();
+            match result {
+                Ok(card) => {
+                    board_res.try_update(|slot| {
+                        if let Some(Ok(Some(detail))) = slot {
+                            apply_moved_card(detail, card.id, card.list_id, card.position);
+                            apply_assigned_card(detail, &card);
+                        }
+                    });
+                }
+                Err(err) => {
+                    if is_unauthenticated_error(&err) {
+                        auth.set_user(None);
+                    }
+                    toast.show_server_error(&err);
+                    board_res.refetch();
+                }
+            }
+        }
+    });
+
     let close_members_modal = Callback::new(move |()| {
         let busy = add_member_action.pending().get_untracked()
             || leave_board_action.pending().get_untracked()
@@ -834,6 +946,68 @@ pub fn BoardPage() -> impl IntoView {
         }
         delete_card_action.clear();
         delete_card_action.dispatch(card_id);
+    });
+
+    let clear_drag = move || {
+        drag_state.set(None);
+        card_drop_target.set(None);
+        list_drop_target.set(None);
+    };
+
+    let on_drop_card = Callback::new(move |target: CardDropTarget| {
+        let dragged = drag_state.get_untracked();
+        clear_drag();
+        let Some(DragState::Card { card_id }) = dragged else {
+            return;
+        };
+        if move_card_action.pending().get_untracked() || move_list_action.pending().get_untracked()
+        {
+            return;
+        }
+        let next_pos = board_res.with_untracked(|slot| {
+            let detail = slot.as_ref()?.as_ref().ok()?.as_ref()?;
+            if !can_edit_board_content(&detail.my_role) {
+                return None;
+            }
+            compute_card_drop_position(&detail.lists, card_id, target)
+        });
+        if let Some(position) = next_pos {
+            board_res.try_update(|slot| {
+                if let Some(Ok(Some(detail))) = slot {
+                    apply_moved_card(detail, card_id, target.list_id, position);
+                }
+            });
+            move_card_action.clear();
+            move_card_action.dispatch((card_id, target.list_id, position));
+        }
+    });
+
+    let on_drop_list = Callback::new(move |target: ListDropTarget| {
+        let dragged = drag_state.get_untracked();
+        clear_drag();
+        let Some(DragState::List { list_id }) = dragged else {
+            return;
+        };
+        if move_card_action.pending().get_untracked() || move_list_action.pending().get_untracked()
+        {
+            return;
+        }
+        let next_pos = board_res.with_untracked(|slot| {
+            let detail = slot.as_ref()?.as_ref().ok()?.as_ref()?;
+            if !can_edit_board_content(&detail.my_role) {
+                return None;
+            }
+            compute_list_drop_position(&detail.lists, list_id, target)
+        });
+        if let Some(position) = next_pos {
+            board_res.try_update(|slot| {
+                if let Some(Ok(Some(detail))) = slot {
+                    apply_moved_list(detail, list_id, position);
+                }
+            });
+            move_list_action.clear();
+            move_list_action.dispatch((list_id, position));
+        }
     });
 
     let card_modal_open = Signal::derive(move || selected_card_id.get().is_some());
@@ -1119,10 +1293,15 @@ pub fn BoardPage() -> impl IntoView {
                                                     creating_card_list_id=creating_card_list_id
                                                     rename_success=rename_success
                                                     card_created=card_created
+                                                    drag_state=drag_state
+                                                    card_drop_target=card_drop_target
+                                                    list_drop_target=list_drop_target
                                                     on_rename_list=on_rename_list
                                                     on_delete_list=on_delete_list
                                                     on_create_card=on_create_card
                                                     on_open_card=on_open_card
+                                                    on_drop_card=on_drop_card
+                                                    on_drop_list=on_drop_list
                                                 />
                                             }
                                         }
@@ -1389,8 +1568,8 @@ mod tests {
 
     use super::{
         apply_assigned_card, apply_created_card, apply_created_list, apply_deleted_card,
-        apply_deleted_list, apply_renamed_list, apply_updated_card, delete_board_confirm_message,
-        parse_board_id,
+        apply_deleted_list, apply_moved_card, apply_moved_list, apply_renamed_list,
+        apply_updated_card, delete_board_confirm_message, parse_board_id,
     };
     use crate::models::{BoardDetail, BoardInfo, CardDetail, CardSummary, ListDto, UserRef};
 
@@ -1569,5 +1748,79 @@ mod tests {
 
         apply_deleted_card(&mut detail, card_id);
         assert!(detail.lists[0].cards.is_empty());
+    }
+
+    #[test]
+    fn applies_list_and_card_moves_across_and_within_lists() {
+        let mut detail = sample_board_detail();
+        let board_id = detail.board.id;
+        let list_a = Uuid::from_u128(10);
+        let list_b = Uuid::from_u128(20);
+        let card_1 = Uuid::from_u128(100);
+        let card_2 = Uuid::from_u128(200);
+
+        apply_created_list(
+            &mut detail,
+            ListDto {
+                id: list_a,
+                board_id,
+                name: "To Do".to_string(),
+                position: 1024.0,
+            },
+        );
+        apply_created_list(
+            &mut detail,
+            ListDto {
+                id: list_b,
+                board_id,
+                name: "Doing".to_string(),
+                position: 2048.0,
+            },
+        );
+        apply_created_card(
+            &mut detail,
+            CardSummary {
+                id: card_1,
+                list_id: list_a,
+                title: "Satu".to_string(),
+                position: 1024.0,
+                assignee: None,
+                comment_count: 1,
+            },
+        );
+        apply_created_card(
+            &mut detail,
+            CardSummary {
+                id: card_2,
+                list_id: list_a,
+                title: "Dua".to_string(),
+                position: 2048.0,
+                assignee: None,
+                comment_count: 0,
+            },
+        );
+
+        // Reorder cards within the same list.
+        apply_moved_card(&mut detail, card_2, list_a, 0.0);
+        assert_eq!(detail.lists[0].cards[0].id, card_2);
+        assert_eq!(detail.lists[0].cards[1].id, card_1);
+
+        // Move card across lists.
+        apply_moved_card(&mut detail, card_1, list_b, 1024.0);
+        assert_eq!(detail.lists[0].cards.len(), 1);
+        assert_eq!(detail.lists[1].cards.len(), 1);
+        assert_eq!(detail.lists[1].cards[0].id, card_1);
+        assert_eq!(detail.lists[1].cards[0].list_id, list_b);
+        assert_eq!(detail.lists[1].cards[0].position, 1024.0);
+
+        // Moving to a nonexistent list leaves state intact.
+        apply_moved_card(&mut detail, card_2, Uuid::from_u128(999), 512.0);
+        assert_eq!(detail.lists[0].cards.len(), 1);
+        assert_eq!(detail.lists[0].cards[0].id, card_2);
+
+        // Reorder lists.
+        apply_moved_list(&mut detail, list_b, 0.0);
+        assert_eq!(detail.lists[0].id, list_b);
+        assert_eq!(detail.lists[1].id, list_a);
     }
 }
